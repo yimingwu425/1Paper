@@ -7,14 +7,16 @@ const key='cpaper.1mdesign.theme';
 beforeEach(()=>{localStorage.clear();document.documentElement.removeAttribute('data-theme');vi.stubGlobal('fetch',vi.fn(async (url:RequestInfo|URL)=>new Response(JSON.stringify(String(url)==='/api/favorites'?{favorites:[]}:String(url).includes('/catalog/subjects')?{subjects:[]}:{status:'ok'}),{headers:{'content-type':'application/json'}})))});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();localStorage.clear();document.documentElement.removeAttribute('data-theme')});
 describe('1mDesign appearance integration',()=>{
- it('keeps C-Paper identity, original icon and accessible routes',async()=>{
+ it('uses rebuilt 1Paper identity, new icon and accessible routes',async()=>{
   render(<App/>);
-  const brand=screen.getByRole('button',{name:'C-Paper'});
-  expect(brand.querySelector('img')?.getAttribute('src')).toBe('/icons/v2/app-icon.png');
+  const brand=screen.getByRole('button',{name:'1Paper'});
+  expect(brand.querySelector('img')?.getAttribute('src')).toBe('/icons/1paper.svg');
   expect(screen.getByRole('button',{name:'找卷'}).getAttribute('aria-current')).toBe('page');
   fireEvent.click(screen.getByRole('button',{name:'批量下载'}));
   expect(screen.getByRole('heading',{name:'批量下载'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'批量下载'}).getAttribute('aria-current')).toBe('page');
+  expect(document.querySelector('.topbar,.app-footer,.sidebar-favorites')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'设置'}));
   expect(screen.getByRole('combobox',{name:'外观'})).toBeTruthy();
  });
  it('persists explicit themes and restores the system preference',()=>{

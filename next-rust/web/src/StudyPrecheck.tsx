@@ -147,7 +147,7 @@ export function StudyReceiptHistory({revision}: {revision: number}) {
   useEffect(() => {void refresh(); return () => {requestId.current++}}, [revision]);
   return <section className="receipt-history"><div className="section-heading"><h2>本地交接记录</h2>
     <button className="secondary" disabled={loading} onClick={() => void refresh()}><RefreshCw size={15}/>刷新本地记录</button></div>
-    <p className="quiet">这里只读取 C-Paper 保存的回执。查询学习软件任务状态需要再次指定端口并手动操作。</p>
+    <p className="quiet">这里只读取 1Paper 保存的回执。查询学习软件任务状态需要再次指定端口并手动操作。</p>
     {error && <p role="alert" className="precheck-error">{error}</p>}
     {receipts.map((r, i) => <ReceiptStatus key={r.receipt_id || i} receipt={r}/>)}
     {!loading && !error && !receipts.length && <p className="quiet">还没有保存的交接记录。</p>}

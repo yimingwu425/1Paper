@@ -1,4 +1,4 @@
-/* C-Paper workspace adaptation of the shared 1mDesign 0.2 foundations. */
+/* 1Paper workspace adaptation of the shared 1mDesign 0.2 foundations. */
 :root { --blue: var(--1m-accent); --muted: var(--1m-text-secondary); --line: var(--1m-line); --paper-sidebar: 224px; }
 body { background: var(--1m-workspace); color: var(--1m-text); font-family: var(--1m-font-ui); }
 h1,h2,h3,h4 { color: var(--1m-text); }
@@ -243,3 +243,26 @@ body:has(.search-workspace) { background: var(--1m-workspace); }
 @media(prefers-reduced-motion:reduce) {
  .subject-flow *, .search-workspace .search-hero, .search-workspace .search-hero button { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* 1Paper: a full-height workspace without decorative page chrome. */
+main { min-height: 100dvh; padding-bottom: 36px; }
+.sidebar { border-right: 0; }
+.sidebar .brand { gap: 10px; }
+.settings-appearance { display: flex; justify-content: flex-end; max-width: 1160px; margin: 0 auto 20px; }
+.search-workspace { min-height: 100dvh; padding: 0 4% 40px; }
+.search-workspace .hero:not(.compact) { padding-top: clamp(64px, calc((100dvh - 400px) / 2), 260px); }
+.search-workspace .subject-flow { margin-top: 28px; }
+.search-workspace .subject-suggestions { justify-content: flex-start; }
+.search-workspace .subject-suggestions button { color: var(--1m-text); }
+.search-workspace .subject-suggestions .subject-code { opacity: 1; }
+.subject-flow-viewport:hover { mask-image: none; }
+@media(max-width:650px) {
+ main { margin-left: 0; padding: 24px 18px 36px; }
+ .search-workspace { min-height: calc(100dvh - 132px); padding: 0 20px 28px; }
+ .search-workspace .hero:not(.compact) { padding-top: clamp(36px, calc((100dvh - 530px) / 2), 150px); }
+}
+
+.settings-appearance[hidden] { display: none; }
+/* Keep a focused card's ring inside the scroll viewport at either edge. */
+.subject-flow-viewport { scroll-padding-inline: 8px; }
+.search-workspace .subject-suggestions button:focus-visible { outline-offset: -3px; }

@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REFERENCE="/Users/yimingwu/Documents/Codex/2026-11-09/task/local-v5/study-app-v2"
 if lsof -nP -iTCP:47831 -sTCP:LISTEN >/dev/null 2>&1; then
- echo '47831 已有服务。请先确认并退出已有 C-Paper 核心；本脚本不终止已有进程。' >&2; exit 1
+ echo '47831 已有服务。请先确认并退出已有 1Paper 核心；本脚本不终止已有进程。' >&2; exit 1
 fi
 if command -v cargo >/dev/null; then CARGO="$(command -v cargo)"
 elif [[ -x "$REFERENCE/.toolchain/cargo/bin/cargo" ]]; then
@@ -25,4 +25,4 @@ for attempt in {1..40}; do
  sleep .25
 done
 curl -fsS http://127.0.0.1:47831/api/health >/dev/null
-"$ROOT/desktop/C-Paper Next.app/Contents/MacOS/cpaper-desktop"
+"$ROOT/desktop/1Paper Preview.app/Contents/MacOS/cpaper-desktop"

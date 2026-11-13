@@ -1,0 +1,19 @@
+{
+  "origin": "Rebuilt 1Paper folded-paper 1; not recovered artwork. Old v2 assets untouched.",
+  "source": "source.svg",
+  "generator": "../../../scripts/1paper-icons.py",
+  "sha256": {
+    "1024x1024.png": "443cd3443064503e368729d8576ecf3e3494389352d85ff7b7070bca31f65367",
+    "128x128.png": "9bce26d075b0d3139891302561202282f33775d6784ee144bb5135da173e773a",
+    "128x128@2x.png": "8f31d226c233bddfca16df3a6c464a3371f73563376b378fcad5c7051f0c7846",
+    "16x16.png": "44db177efac7ce8d62ad681a3c59c3dca7b63445b1242f5dcc63c658dd1f8c7b",
+    "256x256.png": "8f31d226c233bddfca16df3a6c464a3371f73563376b378fcad5c7051f0c7846",
+    "32x32.png": "0c6131c86a7b4bd560fe78529a994b818fae75bbf1f1944b073a63d3e3fc7e38",
+    "512x512.png": "b4b64db3849a8231b3ca33181a6e7b92cfc59c61fa549d616b297e4533079c5b",
+    "64x64.png": "8e1d850c13302df0b4df84b4fde0665d5c087e118905180a88459787e1a07b1c",
+    "icon.icns": "2f44debf636b99818d12ac01cc337f3fb9c3524b4532d9618720fc69f82ccd44",
+    "icon.ico": "67a4558b8f1daa213abb687c14945212fdc71f4babda4bae9eefea9d3250d3f8",
+    "icon.png": "443cd3443064503e368729d8576ecf3e3494389352d85ff7b7070bca31f65367",
+    "source.svg": "1368320c6e8c2f986e1ed73b76f2aec64cc8d8271bced734eef439f4be452675"
+  }
+}

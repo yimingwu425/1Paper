@@ -2,7 +2,6 @@ import {useEffect, useRef, useState} from 'react';
 import {ArrowRight, Check, RefreshCw, Search} from 'lucide-react';
 import {request, resolveSubject, Subject} from './api';
 import {useCatalogue} from './useCatalogue';
-import {sourceName} from './SourceSettings';
 import {SubjectFlow} from './SubjectFlow';
 export type SearchQuery = {subject: Subject; year: string; season: string};
 type Season = {season: string; status: 'available' | 'empty' | 'unknown'; file_count: number; error?: string};
@@ -10,7 +9,7 @@ export const seasonName = (value: string) => ({Mar: '2–3 月', Jun: '5–6 月
 export function SubjectSearch({loading, compact, onSearch, onInvalidate, onSelected, initialSubject, sourceMode='auto'}: {
   loading: boolean; compact: boolean; onSearch: (query: SearchQuery) => void; onInvalidate: () => void; onSelected?:(s:Subject|null)=>void; initialSubject?:Subject|null; sourceMode?:string;
 }) {
-  const {subjects:catalogue,source:catalogueSource,error:catalogueError,reload:reloadCatalogue}=useCatalogue(sourceMode);
+  const {subjects:catalogue,error:catalogueError,reload:reloadCatalogue}=useCatalogue(sourceMode);
   const [query, setQuery] = useState(''), [subject, setSubject] = useState<Subject | null>(null);
   const [year, setYear] = useState(String(new Date().getFullYear())), [season, setSeason] = useState('');
   const [seasons, setSeasons] = useState<Season[]>([]), [checking, setChecking] = useState(false), [error, setError] = useState('');
@@ -38,7 +37,7 @@ export function SubjectSearch({loading, compact, onSearch, onInvalidate, onSelec
     invalidate(); focusYear.current = true; setSubject({...chosen}); onSelected?.(chosen); setQuery(chosen.code + ' ' + chosen.name); setError('');
   }
   const normalized = query.toLowerCase().trim();
-  const suggestions = catalogue.filter(s => !normalized || s.code.includes(normalized) || s.name.toLowerCase().includes(normalized)).slice(0, 12);
+  const suggestions = catalogue.filter(s => !normalized || s.code.includes(normalized) || s.name.toLowerCase().includes(normalized)).slice(0, 24);
   const available = seasons.find(s => s.season === season)?.status === 'available';
   return <section className={'hero ' + (compact ? 'compact' : '')}>
     <h1>找卷</h1>
@@ -50,7 +49,7 @@ export function SubjectSearch({loading, compact, onSearch, onInvalidate, onSelec
       <button aria-label="确认科目" type="submit"><ArrowRight size={21}/></button>
     </form>
     {!subject && <><SubjectFlow subjects={suggestions} filtered={!!normalized} onChoose={choose}/>
-      <p className="catalogue-note">{catalogueError ? `题源目录暂不可用：${catalogueError}。仍可手输四位代码。` : catalogue.length ? `${catalogueSource?sourceName(catalogueSource)+' ':''}实际目录 · ${catalogue.length} 门科目 · 输入名称筛选` : '正在读取科目目录…'}</p>{catalogueError && <button className="text-button" onClick={reloadCatalogue}><RefreshCw size={13}/>重新读取目录</button>}</>}
+      {catalogueError && <p className="catalogue-note" role="alert">题源目录暂不可用：{catalogueError}。仍可手输四位代码。</p>}{!catalogue.length&&!catalogueError&&<p role="status">正在读取科目目录…</p>}{catalogueError && <button className="text-button" onClick={reloadCatalogue}><RefreshCw size={13}/>重新读取目录</button>}</>}
     {subject && <div className="conditions"><div className="subject-confirmed"><Check size={15}/>{subject.name}<span>{subject.code}</span></div>
       <label>查询年份<input ref={yearInput} aria-label="年份" type="number" min="2000" max="2099" value={year} onChange={e => {invalidate(); setYear(e.target.value); setSeason(''); setSeasons([])}}/></label>
       <label>{manualSeason?'手动选择考季':'已核对考季'}<select aria-label="考季" value={season} disabled={checking} onChange={e => {onInvalidate(); setSeason(e.target.value)}}>

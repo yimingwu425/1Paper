@@ -1,5 +1,4 @@
 import {useEffect, useRef, useState} from 'react';
-import {Pause, Play} from 'lucide-react';
 import type {Subject} from './api';
 
 /** One real copy of each subject. Native scrolling keeps links clickable and focusable. */
@@ -12,21 +11,17 @@ export function SubjectFlow({subjects, filtered, onChoose}: {
   const restoreFocus = useRef<string | undefined>(undefined);
   const interaction = useRef({pointer: false, focus: false});
   const [paused, setPaused] = useState(false);
+  const resumeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function pauseForManualScroll() {
+    setPaused(true);
+    clearTimeout(resumeTimer.current);
+    resumeTimer.current = setTimeout(() => setPaused(false), 4000);
+  }
+  useEffect(() => () => clearTimeout(resumeTimer.current), []);
   const [reduced, setReduced] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
-  const [narrow, setNarrow] = useState(() => window.matchMedia?.('(max-width: 650px)').matches ?? false);
-  const rowCount = filtered || reduced ? 1 : Math.min(narrow ? 3 : 2, Math.max(1, Math.ceil(subjects.length / 3)));
+  const rowCount = filtered || reduced ? 1 : Math.min(3, subjects.length);
   const rowSize = Math.ceil(subjects.length / rowCount);
   const rows = Array.from({length:rowCount}, (_,index) => subjects.slice(index * rowSize, (index + 1) * rowSize));
-  useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 650px)');
-    if (!media) return;
-    const update = () => {
-      restoreFocus.current = lanes.current?.querySelector<HTMLButtonElement>('button:focus')?.dataset.subjectCode;
-      setNarrow(media.matches);
-    };
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
   useEffect(() => {
     if (!restoreFocus.current) return;
     Array.from(lanes.current?.querySelectorAll<HTMLButtonElement>('[data-subject-code]') ?? []).find(button => button.dataset.subjectCode === restoreFocus.current)?.focus();
@@ -73,21 +68,20 @@ export function SubjectFlow({subjects, filtered, onChoose}: {
     return () => cancelAnimationFrame(frame);
   }, [filtered, paused, reduced, rowCount, subjects.map(s => s.code).join(',')]);
   if (!subjects.length) return null;
-  const moving = !filtered && !reduced && subjects.length > 1;
   return <div className={'subject-flow ' + (filtered ? 'filtered' : '')} data-motion={reduced ? 'reduced' : paused ? 'paused' : 'auto'}>
     <div className="subject-flow-lanes" ref={lanes} role="group" aria-label="科目快捷选择" data-rows={rowCount}
       onPointerEnter={() => {interaction.current.pointer = true}}
       onPointerLeave={() => {interaction.current.pointer = false}}
-      onPointerDown={e => {if (e.pointerType === 'touch' || e.pointerType === 'pen') setPaused(true)}}
-      onWheel={() => setPaused(true)}
-      onFocusCapture={() => {interaction.current.focus = true}}
+      onPointerDown={e => {if (e.pointerType === 'touch' || e.pointerType === 'pen') pauseForManualScroll()}}
+      onWheel={pauseForManualScroll}
+      onFocusCapture={e => {interaction.current.focus = true; (e.target as HTMLElement).scrollIntoView?.({block:'nearest',inline:'center',behavior:'instant'})}}
       onBlurCapture={e => {if (!e.currentTarget.contains(e.relatedTarget as Node | null)) interaction.current.focus = false}}>
       {rows.map((row,index) => <div className="subject-flow-viewport" key={index} ref={element => {viewports.current[index] = element}}>
         <div className="subject-suggestions">
-          {row.map(s => <button type="button" key={s.code} data-subject-code={s.code} aria-label={s.name+' '+s.code} onClick={() => onChoose(s.code)}><span className="subject-name">{s.name}</span><span className="subject-code">{s.code}</span></button>)}
+          {row.map(s => <button type="button" key={s.code} data-subject-code={s.code} aria-label={s.name+' '+s.code} onClick={() => onChoose(s.code)}><span className="subject-name">{s.name.replace(new RegExp('^' + s.code + '\\s*[-–—:]?\\s*'), '')}</span><span className="subject-code">{s.code}</span></button>)}
         </div>
       </div>)}
     </div>
-    {moving && <button className="subject-flow-control" type="button" aria-label={paused ? '继续科目流动' : '暂停科目流动'} onClick={() => setPaused(value => !value)}>{paused ? <Play size={12}/> : <Pause size={12}/>}<span>{paused ? '继续流动' : '暂停流动'}</span></button>}
+
   </div>;
 }

@@ -4,7 +4,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REFERENCE="/Users/yimingwu/Documents/Codex/2026-11-09/task/local-v5/study-app-v2"
 for port in 47831 47832; do
  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-   echo "端口 $port 已有进程占用。本脚本不会停止它；请确认已有 C-Paper 服务或退出后重试。" >&2; exit 1
+   echo "端口 $port 已有进程占用。本脚本不会停止它；请确认已有 1Paper 服务或退出后重试。" >&2; exit 1
  fi
 done
 if command -v cargo >/dev/null; then CARGO="$(command -v cargo)"
@@ -20,5 +20,5 @@ cd "$ROOT/core"
 cleanup(){ kill "$CORE_PID" 2>/dev/null || true; [[ -z "${WEB_PID:-}" ]] || kill "$WEB_PID" 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 npm --prefix "$ROOT/web" run dev & WEB_PID=$!
-echo 'C-Paper 本地预览：http://127.0.0.1:47832 ；按 Ctrl+C 退出本脚本启动的服务。'
+echo '1Paper 本地预览：http://127.0.0.1:47832 ；按 Ctrl+C 退出本脚本启动的服务。'
 wait "$WEB_PID"
