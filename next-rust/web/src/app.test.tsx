@@ -26,3 +26,19 @@ it('confirms selected QP/MS filenames and destination before creating a queue',a
 
 it('never labels an unknown season available or enables search without confirmed files',async()=>{vi.mocked(fetch).mockImplementation(async url=>String(url).includes('/availability')?response({seasons:[{season:'Jun',status:'unknown',file_count:0,error:'timeout'}],latest_available_season:null}):baseline(url));render(<App/>);fireEvent.click(await screen.findByText('数学'));await screen.findByText(/5–6 月：未确认/);expect((screen.getByRole('button',{name:'查找试卷'}) as HTMLButtonElement).disabled).toBe(true)});
 it('offers an explicit directory retry without auto-searching after an upstream failure',async()=>{let calls=0;vi.mocked(fetch).mockImplementation(async url=>String(url).includes('/catalog/subjects')?(++calls===1?response({error:'上游411'},502):response({subjects})):baseline(url));render(<App/>);await screen.findByText(/题源目录暂不可用：上游411/);fireEvent.click(screen.getByRole('button',{name:'重新读取目录'}));await screen.findByText('数学');expect(calls).toBe(2);expect(vi.mocked(fetch).mock.calls.some(c=>String(c[0]).includes('/api/search'))).toBe(false)});
+it('shows a source-prefixed subject code only once in the selected query',async()=>{
+ vi.mocked(fetch).mockImplementation(async url=>String(url).includes('/catalog/subjects')?response({subjects:[{code:'0450',name:'0450 - 商学 (IGCSE)'}]}):baseline(url));
+ render(<App/>);fireEvent.click(await screen.findByRole('button',{name:'0450 - 商学 (IGCSE) 0450'}));
+ await waitFor(()=>expect((screen.getByRole('button',{name:'查找试卷'}) as HTMLButtonElement).disabled).toBe(false));
+ expect((screen.getByRole('textbox',{name:'科目名称或代码'}) as HTMLInputElement).value).toBe('0450 · 商学 (IGCSE)');
+ expect(document.querySelector('.subject-confirmed')).toBeNull();
+ expect((document.querySelector('.query-details') as HTMLDetailsElement).open).toBe(false);
+});
+it('keeps secondary save options available without a permanent path row',async()=>{
+ render(<App/>);await choose();
+ const options=document.querySelector('.search-options') as HTMLDetailsElement;
+ expect(options.open).toBe(false);
+ options.open=true;
+ fireEvent.click(screen.getByRole('button',{name:'修改保存位置'}));
+ expect(screen.getByRole('heading',{name:'设置'})).toBeTruthy();
+});
