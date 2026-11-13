@@ -11,7 +11,7 @@ let data=u==='/api/settings'?{download_dir:'/tmp/1paper-qa',merge_folders:false,
 await route.fulfill({json:data});});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto('http://127.0.0.1:47832');await page.waitForSelector('[data-rows="3"]');await page.bringToFront();console.log('visibility',await page.evaluate(()=>document.visibilityState));await page.screenshot({path:process.cwd()+'/next-rust/verification/redesign/initial.png'});await page.mouse.move(1100,700);
-const positions=()=>page.locator('.subject-flow-viewport').evaluateAll(es=>es.map(e=>e.scrollLeft));let a=await positions();await page.waitForTimeout(1200);let b=await positions();if(!b.every((v,i)=>v!==a[i]))throw Error('Not all three rows moving '+JSON.stringify([a,b]));
+const positions=()=>page.locator('.subject-flow-viewport').evaluateAll(es=>es.map(e=>e.firstElementChild.getBoundingClientRect().x));let a=await positions();await page.waitForTimeout(1200);let b=await positions();if(!b.every((v,i)=>v!==a[i]))throw Error('Not all three rows moving '+JSON.stringify([a,b]));
 await page.screenshot({path:process.cwd()+'/next-rust/verification/redesign/1180x757.png'});
 await page.locator('.subject-flow').hover();a=await positions();await page.waitForTimeout(350);b=await positions();if(JSON.stringify(a)!==JSON.stringify(b))throw Error('Hover did not pause');
 await page.locator('[data-subject-code="9702"]').first().focus();await page.mouse.move(1100,700);a=await positions();await page.waitForTimeout(350);b=await positions();if(JSON.stringify(a)!==JSON.stringify(b))throw Error('Focus did not pause');

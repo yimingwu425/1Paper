@@ -38,11 +38,10 @@ export function SubjectSearch({loading, compact, onSearch, onInvalidate, onSelec
     invalidate(); focusYear.current = true; setSubject({...chosen}); onSelected?.(chosen); setQuery(chosen.code + ' · ' + subjectLabel(chosen)); setError('');
   }
   const normalized = query.toLowerCase().trim();
-  const suggestions = catalogue.filter(s => !normalized || s.code.includes(normalized) || s.name.toLowerCase().includes(normalized)).slice(0, 24);
+  const suggestions = catalogue.filter(s => !normalized || s.code.includes(normalized) || s.name.toLowerCase().includes(normalized));
   const available = seasons.find(s => s.season === season)?.status === 'available';
   return <section className={'hero ' + (compact ? 'compact ' : '') + (subject ? 'has-subject' : '')}>
     <h1>找卷</h1>
-    <p>输入科目，确认年份与考季后查询。</p>
     <div className={subject?'query-panel selected':'query-panel'}><form className="search-hero" onSubmit={e => {e.preventDefault(); choose(subject ? subject.code : query)}}>
       <Search size={21}/><input aria-label="科目名称或代码" placeholder="搜索题源科目名称或四位代码" value={query}
         onKeyDown={e => {if(e.key==='Enter' && (e.nativeEvent.isComposing || e.keyCode===229)) e.preventDefault()}}
@@ -59,7 +58,7 @@ export function SubjectSearch({loading, compact, onSearch, onInvalidate, onSelec
         {loading ? '正在查找…' : '查找试卷'}{loading ? <RefreshCw className="spin" size={17}/> : <ArrowRight size={17}/>}</button>
     </div>}
     {subject && <details className="query-details" open={detailsOpen} onToggle={e=>setDetailsOpen(e.currentTarget.open)}>
-      <summary>{checking?'正在核对考季…':'考季核对与手动选择'}</summary>
+      <summary>{checking?'正在核对考季…':'考季详情'}</summary>
       <div className="availability-note">{checking ? <span role="status">正在核对 {year} 年的三个考季。</span> : <>
         <span>{seasons.map(s => `${seasonName(s.season)}：${s.status === 'available' ? '有卷' : s.status === 'empty' ? '未找到' : '未确认'}`).join('；')}</span>
         <button className="text-button" onClick={() => {invalidate(); setRetry(v => v + 1)}}><RefreshCw size={13}/>重新核对</button>

@@ -13,7 +13,7 @@ describe('1mDesign appearance integration',()=>{
   expect(brand.querySelector('img')?.getAttribute('src')).toBe('/icons/1paper.svg');
   expect(screen.getByRole('button',{name:'找卷'}).getAttribute('aria-current')).toBe('page');
   fireEvent.click(screen.getByRole('button',{name:'批量下载'}));
-  expect(screen.getByRole('heading',{name:'批量下载'})).toBeTruthy();
+  expect(await screen.findByRole('heading',{name:'批量下载'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'批量下载'}).getAttribute('aria-current')).toBe('page');
   expect(document.querySelector('.topbar,.app-footer,.sidebar-favorites')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'设置'}));

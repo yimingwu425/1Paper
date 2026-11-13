@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {ArrowUpRight, Check, RefreshCw} from 'lucide-react';
+import {InfoTip} from './InfoTip';
 import {request} from './api';
 
 export type StudyReceipt = {
@@ -108,8 +109,7 @@ export function StudyPrecheck({fileId, fileIds, onSent}: {fileId?: string; fileI
     } finally {setSending(false); sendLock.current = false}
   }
   return <section className="study-precheck" aria-label="学习预检">
-    <h4>整套送到学习软件预检</h4>
-    <p>同一次上传题卷与评分标准，接收端决定配对与识别任务。每批最多 20 份、合计 90 MiB；预检不等于已入库。</p>
+    <div className="field-heading"><h4>发送预检</h4><InfoTip label="关于预检限制">每批最多 20 份、合计 90 MiB。接收端负责配对与识别，预检不等于正式入库。</InfoTip></div>
     <div className="precheck-files">{offered.map(id => <label key={id}>
       <input type="checkbox" aria-label={'预检选择 ' + id} checked={selected.includes(id)} disabled={sending || !!receipt || uncertain}
         onChange={e => {invalidate(); setSelected(v => e.target.checked ? [...v, id] : v.filter(x => x !== id))}}/>{id}
@@ -119,7 +119,7 @@ export function StudyPrecheck({fileId, fileIds, onSent}: {fileId?: string; fileI
         disabled={sending || !!receipt || uncertain} onChange={e => {invalidate(); setPort(e.target.value)}}/>
     </label><button className="secondary" disabled={!valid || checking || sending || !!receipt || uncertain} onClick={() => void check()}>
       {checking ? <RefreshCw size={15}/> : <Check size={15}/>}核对服务
-    </button><span className="quiet">{verified ? '此端口身份已核对（文件仍需接收端预检）' : '未连接，不会自动扫描端口'}</span></div>
+    </button>{verified&&<span className="verified-target" role="status">服务已核对</span>}</div>
     <label className="precheck-consent"><input type="checkbox" aria-label="确认本次预检发送" checked={confirmed}
       disabled={!verified || sending || !!receipt || uncertain} onChange={e => setConfirmed(e.target.checked)}/>
       我确认将上面所选 {selected.length} 份 PDF 发送到 127.0.0.1:{port || '待指定'}，由学习软件保存并预检。
@@ -147,7 +147,7 @@ export function StudyReceiptHistory({revision}: {revision: number}) {
   useEffect(() => {void refresh(); return () => {requestId.current++}}, [revision]);
   return <section className="receipt-history"><div className="section-heading"><h2>本地交接记录</h2>
     <button className="secondary" disabled={loading} onClick={() => void refresh()}><RefreshCw size={15}/>刷新本地记录</button></div>
-    <p className="quiet">这里只读取 1Paper 保存的回执。查询学习软件任务状态需要再次指定端口并手动操作。</p>
+
     {error && <p role="alert" className="precheck-error">{error}</p>}
     {receipts.map((r, i) => <ReceiptStatus key={r.receipt_id || i} receipt={r}/>)}
     {!loading && !error && !receipts.length && <p className="quiet">还没有保存的交接记录。</p>}
