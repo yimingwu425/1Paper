@@ -5,10 +5,8 @@ import type {Subject} from './api';
 export function SubjectFlow({subjects, filtered, onChoose}: {
   subjects: Subject[]; filtered: boolean; onChoose: (code: string) => void;
 }) {
-  const lanes = useRef<HTMLDivElement>(null);
   const viewports = useRef<(HTMLDivElement | null)[]>([]);
   const motion = useRef(new WeakMap<HTMLElement,{position:number;direction:number}>());
-  const restoreFocus = useRef<string | undefined>(undefined);
   const interaction = useRef({pointer: false, focus: false});
   const [paused, setPaused] = useState(false);
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -19,19 +17,13 @@ export function SubjectFlow({subjects, filtered, onChoose}: {
   }
   useEffect(() => () => clearTimeout(resumeTimer.current), []);
   const [reduced, setReduced] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
-  const rowCount = filtered || reduced ? 1 : Math.min(3, subjects.length);
+  const rowCount = filtered ? 1 : Math.min(3, subjects.length);
   const rowSize = Math.ceil(subjects.length / rowCount);
   const rows = Array.from({length:rowCount}, (_,index) => subjects.slice(index * rowSize, (index + 1) * rowSize));
-  useEffect(() => {
-    if (!restoreFocus.current) return;
-    Array.from(lanes.current?.querySelectorAll<HTMLButtonElement>('[data-subject-code]') ?? []).find(button => button.dataset.subjectCode === restoreFocus.current)?.focus();
-    restoreFocus.current = undefined;
-  }, [rowCount]);
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!media) return;
     const update = () => {
-      restoreFocus.current = lanes.current?.querySelector<HTMLButtonElement>('button:focus')?.dataset.subjectCode;
       setReduced(media.matches);
     };
     update(); media.addEventListener('change', update);
@@ -69,7 +61,7 @@ export function SubjectFlow({subjects, filtered, onChoose}: {
   }, [filtered, paused, reduced, rowCount, subjects.map(s => s.code).join(',')]);
   if (!subjects.length) return null;
   return <div className={'subject-flow ' + (filtered ? 'filtered' : '')} data-motion={reduced ? 'reduced' : paused ? 'paused' : 'auto'}>
-    <div className="subject-flow-lanes" ref={lanes} role="group" aria-label="科目快捷选择" data-rows={rowCount}
+    <div className="subject-flow-lanes" role="group" aria-label="科目快捷选择" data-rows={rowCount}
       onPointerEnter={() => {interaction.current.pointer = true}}
       onPointerLeave={() => {interaction.current.pointer = false}}
       onPointerDown={e => {if (e.pointerType === 'touch' || e.pointerType === 'pen') pauseForManualScroll()}}

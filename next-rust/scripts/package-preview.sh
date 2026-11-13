@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Package pre-built release binaries without changing any installed application.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="${1:?Usage: package-preview.sh NEW_OUTPUT_DIRECTORY}"
+[[ ! -e "$OUT" ]] || { echo 'Refusing to overwrite an existing output directory.' >&2; exit 1; }
+for file in "$ROOT/core/target/release/cpaper-core" "$ROOT/desktop/target/release/cpaper-desktop" "$ROOT/web/dist/index.html"; do
+ [[ -f "$file" ]] || { echo "Missing build: $file" >&2; exit 1; }
+done
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+STAGE="$(mktemp -d /tmp/1paper-bundle.XXXXXX)"
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/1Paper Preview.app"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/core"
+cp -X "$ROOT/desktop/target/release/cpaper-desktop" "$APP/Contents/MacOS/cpaper-desktop"
+cp -X "$ROOT/core/target/release/cpaper-core" "$APP/Contents/Resources/core/cpaper-core"
+ditto "$ROOT/web/dist" "$APP/Contents/Resources/web"
+cp -X "$ROOT/desktop/icons/1paper/icon.icns" "$APP/Contents/Resources/icon.icns"
+cp -X "$ROOT/desktop/bundle/Info.plist" "$APP/Contents/Info.plist"
+PLIST="$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier local.1paper.preview' "$PLIST"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleName 1Paper Preview' "$PLIST"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName 1Paper Preview' "$PLIST"
+/usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 11.0' "$PLIST"
+plutil -lint "$PLIST"
+# Remove copied Finder/resource-fork metadata from this newly generated bundle only.
+xattr -cr "$APP"
+# Ad-hoc signing for this local preview, not Developer ID distribution or notarization.
+codesign --force --sign - "$APP/Contents/Resources/core/cpaper-core"
+codesign --force --sign - "$APP/Contents/MacOS/cpaper-desktop"
+xattr -cr "$APP"
+codesign --force --sign - "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+ditto --noextattr --norsrc "$APP" "$OUT/1Paper Preview.app"
+APP="$OUT/1Paper Preview.app"
+codesign --verify --deep --strict --verbose=2 "$APP"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/1Paper-Preview-macOS-arm64.zip"
+shasum -a 256 "$OUT/1Paper-Preview-macOS-arm64.zip" > "$OUT/SHA256SUMS.txt"
+cat > "$OUT/README.txt" <<'NOTES'
+1Paper Preview — Apple Silicon / macOS 11+
+
+本地预览包，不是经过 Apple 公证的正式发行版。
+本包包含 Rust 核心、桌面窗口和前端，无需 Node、Rust 或终端服务。
+解压后双击 1Paper Preview.app。无需覆盖旧版或移入 Applications。
+数据默认保存在 ~/Library/Application Support/1Paper Preview/downloads。
+不会自动导入、迁移或覆盖旧版数据；可以在设置里选择保存目录。
+请先退出已有的找卷本地服务（端口 47831）；本应用不会终止其他服务。
+退出应用后会停止自身启动的核心；未完成任务按现有核心规则恢复为中断状态。
+日志：~/Library/Application Support/1Paper Preview/core.log。
+仅做 ad-hoc 本地签名，未做 Developer ID 签名、公证或 Intel 兼容验证。
+若 macOS 阻止打开，请先核对来源与 SHA256，不要全局关闭系统安全保护。
+NOTES
+printf '\nPackage: %s\n' "$APP"

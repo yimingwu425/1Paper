@@ -224,9 +224,9 @@ body:has(.search-workspace) { background: var(--1m-workspace); }
 .search-workspace .subject-suggestions button:hover,.search-workspace .subject-suggestions button:focus-visible { background: var(--1m-surface); color: var(--1m-on-accent-subtle); border-color: var(--1m-accent-subtle); }
 .subject-flow-control { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 5px 8px; min-height: 32px; border-radius: 8px; font-size: 11px; background: transparent; color: var(--1m-text-secondary); }
 .subject-flow-control:hover { background: var(--1m-accent-subtle); color: var(--1m-on-accent-subtle); }
-.search-workspace .subject-flow:is(.filtered,[data-motion="reduced"]) .subject-flow-viewport { overflow: visible; mask-image: none; }
-.search-workspace .subject-flow:is(.filtered,[data-motion="reduced"]) .subject-suggestions { width: 100%; flex-wrap: wrap; }
-.search-workspace .subject-flow:is(.filtered,[data-motion="reduced"]) .subject-suggestions button { max-width: 100%; white-space: normal; }
+.search-workspace .subject-flow.filtered .subject-flow-viewport { overflow: visible; mask-image: none; }
+.search-workspace .subject-flow.filtered .subject-suggestions { width: 100%; flex-wrap: wrap; }
+.search-workspace .subject-flow.filtered .subject-suggestions button { max-width: 100%; white-space: normal; }
 .search-workspace .catalogue-note { margin-top: 8px; font-size: 12px; }
 .search-workspace>.source-context { margin-top: 8px; font-size: 12px; }
 .search-workspace>.source-context .text-button { font-size: 12px; }
@@ -296,3 +296,8 @@ main { min-height: 100dvh; padding-bottom: 36px; }
  .query-details { padding-inline: 16px; }
  .search-workspace .hero .query-panel.selected .search-hero input { font-size: 14px; }
 }
+
+/* Reduced motion changes motion, never the three-lane structure. */
+.search-workspace .subject-flow[data-motion="reduced"]:not(.filtered) .subject-flow-viewport { scrollbar-width: thin; mask-image: none; }
+.search-workspace .subject-flow[data-motion="reduced"]:not(.filtered) .subject-flow-viewport::-webkit-scrollbar { display: block; height: 5px; }
+.search-workspace .subject-flow[data-motion="reduced"]:not(.filtered) .subject-flow-viewport::-webkit-scrollbar-thumb { background: var(--1m-line); border-radius: 4px; }

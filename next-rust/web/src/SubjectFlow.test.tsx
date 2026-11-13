@@ -99,7 +99,7 @@ describe('flowing subject shortcuts', () => {
     const codes=Array.from(container.querySelectorAll<HTMLElement>('[data-subject-code]')).map(button=>button.dataset.subjectCode);
     expect(codes).toEqual(catalogue.map(subject=>subject.code));expect(new Set(codes).size).toBe(12);
   });
-  it('uses three narrow-screen rows and preserves focused subjects when regrouping or reducing motion', () => {
+  it('keeps three rows and the exact focused DOM node when reducing motion', () => {
     let narrowChange=()=>{},reducedChange=()=>{};
     const narrow={matches:false,addEventListener:vi.fn((_event:string,fn:()=>void)=>{narrowChange=fn}),removeEventListener:vi.fn()};
     const reduced={matches:false,addEventListener:vi.fn((_event:string,fn:()=>void)=>{reducedChange=fn}),removeEventListener:vi.fn()};
@@ -110,8 +110,10 @@ describe('flowing subject shortcuts', () => {
     act(()=>{narrow.matches=true;narrowChange()});
     expect(container.querySelectorAll('.subject-flow-viewport')).toHaveLength(3);
     expect(document.activeElement).toBe(screen.getByRole('button',{name}));
+    const focused=document.activeElement;
     act(()=>{reduced.matches=true;reducedChange()});
-    expect(container.querySelectorAll('.subject-flow-viewport')).toHaveLength(1);
+    expect(container.querySelectorAll('.subject-flow-viewport')).toHaveLength(3);
+    expect(document.activeElement).toBe(focused);
     expect(document.activeElement).toBe(screen.getByRole('button',{name}));
     expect(screen.getAllByRole('button')).toHaveLength(12);
     expect(container.querySelector('[data-motion="reduced"]')).toBeTruthy();
