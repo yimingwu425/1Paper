@@ -32,8 +32,9 @@ cp "$P/core/Cargo.toml" "$paper/core/"
 version="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["package"]["version"])' "$paper/core/Cargo.toml")"
 # Build a signable Mach-O fixture instead of appending bytes to a signed tool.
 core_fixture() {
- printf '#include <stdio.h>\nint main(void){return puts(" %s") < 0;}\n' "$1" |
-  cc -x c - -o "$F/bin/cpaper-core"
+ local literal="$1"; shift
+ printf '#include <stdio.h>\nstatic const char record[]="%s";\nint main(void){return fwrite(record,1,sizeof record,stdout)!=sizeof record;}\n' "$literal" |
+  cc "$@" -x c - -o "$F/bin/cpaper-core"
 }
 trust_fixture() {
  (cd "$F/bin" && shasum -a 256 cpaper-{core,desktop} onequestion-{core,desktop}) |
@@ -51,19 +52,22 @@ reject() {
  last_rc=$rc
  echo "PASS rejected (exit $rc): $1"
 }
-core_fixture "1Paper/$version"
+core_fixture "\0001Paper/$version"
 trust_fixture
 unset PRODUCT_TRUSTED_SHA256_FILE
 reject 'requires a readable trusted current-build SHA256 manifest'
 export PRODUCT_TRUSTED_SHA256_FILE='trust=manifest'
 printf 'checksum mismatch' >> "$F/bin/cpaper-core"
 reject 'Prebuilt checksum missing, ambiguous or incorrect: cpaper-core'
-for marker in "1Paper/$version C-Paper/0.1 local-migration" "1Paper/${version}1" "1Paper/$version-rc.1" "1Paper/${version}extra"; do
- core_fixture "$marker"; trust_fixture
+core_fixture " 1Paper/$version arbitrary"; trust_fixture
+reject 'Rejected cpaper-core'; [[ $last_rc == 1 ]]
+echo "PASS unframed marker: rejected space-delimited 1Paper/$version (exit $last_rc)"
+for marker in "1Paper/${version}\0C-Paper/0.1 local-migration" "1Paper/${version}1" "1Paper/$version-rc.1" "1Paper/${version}extra"; do
+ core_fixture "\000$marker"; trust_fixture
  reject 'Rejected cpaper-core'
  [[ $last_rc == 1 ]]; echo "PASS invalid marker: $marker"
 done
-core_fixture "1Paper/$version"; trust_fixture
+core_fixture "\0001Paper/$version"; trust_fixture
 # Missing second icon forces failure after the first signed ZIP round trip.
 reject '/desktop/icons/v2/icon.icns'
 echo 'PASS publication: second product failed; output absent'
@@ -87,7 +91,7 @@ echo 'PASS allowlist: retry published both ZIPs without unrelated-sibling.txt'
  for spec in "$paper/core:cpaper-core" "$paper/desktop:cpaper-desktop" "$question/server:onequestion-core" "$question/desktop:onequestion-desktop"; do
   dir="${spec%:*}"; exe="${spec##*:}"; mkdir -p "$dir/src"
   printf '[package]\nname="%s"\nversion="%s"\nedition="2021"\n[features]\ncustom-protocol=[]\n' "$exe" "$version" >"$dir/Cargo.toml"
-  printf 'fn main(){println!("fresh:%s 1Paper/%s ");}\n' "$exe" "$version" >"$dir/src/main.rs"
+  printf 'fn main(){println!("fresh:%s\\01Paper/%s\\0");}\n' "$exe" "$version" >"$dir/src/main.rs"
   "$CARGO" generate-lockfile --offline --manifest-path "$dir/Cargo.toml"
  done
  # Let Cargo initialize its cache tag before seeding stale host artifacts.
@@ -110,7 +114,7 @@ echo 'PASS allowlist: retry published both ZIPs without unrelated-sibling.txt'
   for entry in '1Paper:MacOS/cpaper-desktop' '1Paper:Resources/core/cpaper-core' '1Question:MacOS/onequestion-desktop' '1Question:Resources/runtime/bin/onequestion-core'; do
    name="${entry%:*}"; path="${entry#*:}"
    unzip -p "$F/target-out-$mode/$name.zip" "$name.app/Contents/$path" >"$T/target-exe"
-   LC_ALL=C grep -aFq "fresh:${path##*/} 1Paper/$version " "$T/target-exe"
+   python3 -c 'import pathlib,sys; assert sys.argv[2].encode() + b"\0" + sys.argv[3].encode() + b"\0" in pathlib.Path(sys.argv[1]).read_bytes()' "$T/target-exe" "fresh:${path##*/}" "1Paper/$version"
   done
   echo "PASS $mode Cargo target: both ZIPs contain all four fresh $host binaries"
  done
@@ -152,10 +156,10 @@ case "$native" in arm64) other=x86_64;; x86_64) other=arm64;; *) exit 1;; esac
 cp "$F/bin/cpaper-core" "$T/native"
 for identity in current stale; do
  marker="1Paper/$version"; [[ "$identity" != stale ]] || marker+="extra"
- printf '#include <stdio.h>\nint main(void){return puts(" %s") < 0;}\n' "$marker" |
-  cc -arch "$other" -x c - -o "$T/other"
+ core_fixture "\000$marker" -arch "$other"
+ cp "$F/bin/cpaper-core" "$T/other"
  if [[ "$identity" = current ]]; then
-  cp "$T/other" "$F/bin/cpaper-core"; trust_fixture; package "$F/other-out"
+  trust_fixture; package "$F/other-out"
   echo "PASS shared packager: thin $other"
  fi
  lipo -create "$T/native" "$T/other" -output "$F/bin/cpaper-core"
