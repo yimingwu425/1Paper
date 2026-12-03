@@ -80,13 +80,16 @@ pub(super) struct DownloadJob {
     #[serde(default)]
     pub(super) waiting_reason: Option<String>,
 }
+fn completed_item(status: &str) -> bool {
+    matches!(status, "completed" | "done")
+}
 impl DownloadJob {
     fn recount(&mut self) {
         self.total = self.items.len();
         self.completed = self
             .items
             .iter()
-            .filter(|i| i.status == "completed")
+            .filter(|i| completed_item(&i.status))
             .count();
         self.failed = self.items.iter().filter(|i| i.status == "failed").count();
         self.cancelled = self
@@ -122,7 +125,10 @@ pub(super) async fn restore_queue(app: &App) -> Result<(), ErrApi> {
     let mut job: DownloadJob = read_control(&path).await?;
     validate_job(&job)?;
     for item in &mut job.items {
-        if retired_file(&item.file) && item.status != "completed" {
+        if retired_file(&item.file)
+            && !completed_item(&item.status)
+            && !matches!(item.status.as_str(), "cancelled" | "failed")
+        {
             item.status = "failed".into();
             item.error = Some("原题源已停用；请在 FrankCIE 或本地题库中重新选择".into());
         } else if ["queued", "waiting", "downloading"].contains(&item.status.as_str()) {
@@ -840,4 +846,106 @@ fn stream_delta_contains_only_changed_job_fields_and_items() {
         json!({"id":"one","fields":{},"items":[{"index":0,"item":{"id":"qp","bytes":7}}]})
     );
     assert!(delta(&old, &json!({"id":"two","items":[]})).is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn retired_source_restore_preserves_terminal_items() {
+    let app = App {
+        client: reqwest::Client::new(),
+        files: Default::default(),
+        io: Default::default(),
+        queue: Default::default(),
+        root: std::env::temp_dir().join(format!(
+            "cpaper-retired-queue-{:016x}",
+            rand::random::<u64>()
+        )),
+    };
+    tokio::fs::create_dir_all(&app.root).await.unwrap();
+    let id = "a".repeat(64);
+    let items = [
+        ("12", "cancelled", Some("Cancelled by user")),
+        ("13", "failed", Some("Original download error")),
+        ("21", "completed", None),
+        ("22", "done", None),
+        ("23", "downloading", None),
+    ]
+    .into_iter()
+    .map(|(variant, status, error)| {
+        let filename = format!("9709_s23_qp_{variant}.pdf");
+        let id = format!("pastpapers~{filename}");
+        let destination = app.root.join(&filename).to_string_lossy().into_owned();
+        JobItem {
+            file: PreviewFile {
+                id: id.clone(),
+                filename: filename.clone(),
+                kind: "qp".into(),
+                source_url: format!("https://pastpapers.example/{filename}"),
+                source: "pastpapers".into(),
+                logical_path: None,
+                destination: destination.clone(),
+            },
+            id,
+            filename,
+            destination,
+            status: status.into(),
+            downloaded_bytes: 0,
+            total_bytes: None,
+            error: error.map(str::to_owned),
+            reused_existing: false,
+        }
+    })
+    .collect();
+    let saved = DownloadJob {
+        id: id.clone(),
+        preview_token: id.clone(),
+        status: "cancelled".into(),
+        save_directory: app.root.to_string_lossy().into_owned(),
+        items,
+        total: 5,
+        completed: 2,
+        failed: 1,
+        cancelled: 1,
+        interrupted: 0,
+        download_concurrency: default_concurrency(),
+        requests_per_second: default_rate(),
+        cooldown_until_ms: None,
+        waiting_reason: None,
+    };
+    persist(&app, &saved).await.unwrap();
+    restore_queue(&app).await.unwrap();
+    let job = app.queue.lock().await.job.clone().unwrap();
+    let retry = jobs_retry(State(app.clone()), HeaderMap::new(), Path(id)).await;
+    tokio::fs::remove_dir_all(&app.root).await.unwrap();
+
+    assert_eq!(job.status, "cancelled");
+    assert_eq!(
+        job.items
+            .iter()
+            .map(|item| (item.status.as_str(), item.error.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            ("cancelled", Some("Cancelled by user")),
+            ("failed", Some("Original download error")),
+            ("completed", None),
+            ("done", None),
+            (
+                "failed",
+                Some("原题源已停用；请在 FrankCIE 或本地题库中重新选择")
+            ),
+        ]
+    );
+    assert_eq!(
+        (
+            job.total,
+            job.cancelled,
+            job.failed,
+            job.completed,
+            job.interrupted
+        ),
+        (5, 1, 2, 2, 0)
+    );
+    let (status, Json(body)) = retry.unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body, json!({"error":"没有可重试的失败、中断或取消项"}));
 }
