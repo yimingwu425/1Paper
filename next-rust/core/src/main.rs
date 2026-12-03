@@ -248,12 +248,15 @@ fn check_origin(h: &HeaderMap) -> Result<(), ErrApi> {
     }
     Ok(())
 }
+// The packager reads the complete framed record; HTTP sends only its interior.
+static BUILD_ID: &str = concat!("\0", "1Paper/", env!("CARGO_PKG_VERSION"), "\0");
+
 fn source_client() -> reqwest::Client {
     reqwest::Client::builder()
         .no_proxy()
         .http1_only()
         .timeout(std::time::Duration::from_secs(45))
-        .user_agent(concat!("1Paper/", env!("CARGO_PKG_VERSION")))
+        .user_agent(&BUILD_ID[1..BUILD_ID.len() - 1])
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() > 5 || !allowed(attempt.url()) {
                 attempt.error("题源重定向目标不在允许列表")

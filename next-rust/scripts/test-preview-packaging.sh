@@ -32,7 +32,7 @@ cp "$P/core/Cargo.toml" "$paper/core/"
 version="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["package"]["version"])' "$paper/core/Cargo.toml")"
 # Build a signable Mach-O fixture instead of appending bytes to a signed tool.
 core_fixture() {
- printf '#include <stdio.h>\nint main(void){return puts("%s") < 0;}\n' "$1" |
+ printf '#include <stdio.h>\nint main(void){return puts(" %s") < 0;}\n' "$1" |
   cc -x c - -o "$F/bin/cpaper-core"
 }
 trust_fixture() {
@@ -44,10 +44,11 @@ package() {
 }
 reject() {
  local rc=0
- package >"$T/failure.log" 2>&1 || rc=$?
- if [[ "$rc" == 0 ]] || ! grep -Fq "$1" "$T/failure.log" || [[ -e "$F/out" ]]; then
+ package "$F/rejected-out" >"$T/failure.log" 2>&1 || rc=$?
+ if [[ "$rc" -eq 0 ]] || ! grep -Fq "$1" "$T/failure.log" || [[ -e "$F/rejected-out" ]]; then
   cat "$T/failure.log" >&2; return 1
  fi
+ last_rc=$rc
  echo "PASS rejected (exit $rc): $1"
 }
 core_fixture "1Paper/$version"
@@ -60,6 +61,7 @@ reject 'Prebuilt checksum missing, ambiguous or incorrect: cpaper-core'
 for marker in "1Paper/$version C-Paper/0.1 local-migration" "1Paper/${version}1" "1Paper/$version-rc.1" "1Paper/${version}extra"; do
  core_fixture "$marker"; trust_fixture
  reject 'Rejected cpaper-core'
+ [[ $last_rc == 1 ]]; echo "PASS invalid marker: $marker"
 done
 core_fixture "1Paper/$version"; trust_fixture
 # Missing second icon forces failure after the first signed ZIP round trip.
@@ -78,13 +80,14 @@ echo 'PASS allowlist: retry published both ZIPs without unrelated-sibling.txt'
 # valid but stale host artifacts in place so the wrong lookup cannot pass.
 (
  unset PRODUCT_PREBUILT_BIN_DIR PRODUCT_TRUSTED_SHA256_FILE
- export CARGO_BUILD_TARGET=aarch64-apple-darwin CARGO_TARGET_DIR="$F/target" PROFILE=release
  cp "$P/scripts/rust-toolchain.sh" "$paper/scripts/"
  source "$paper/scripts/rust-toolchain.sh"; resolve_cargo "$paper"
+ host="$(rustc -vV | sed -n 's/^host: //p')"
+ export CARGO_BUILD_TARGET="$host" CARGO_TARGET_DIR="$F/target" PROFILE=release
  for spec in "$paper/core:cpaper-core" "$paper/desktop:cpaper-desktop" "$question/server:onequestion-core" "$question/desktop:onequestion-desktop"; do
   dir="${spec%:*}"; exe="${spec##*:}"; mkdir -p "$dir/src"
-  printf '[package]\nname="%s"\nversion="%s"\n[features]\ncustom-protocol=[]\n' "$exe" "$version" >"$dir/Cargo.toml"
-  printf 'fn main(){println!("fresh:%s [1Paper/%s]");}\n' "$exe" "$version" >"$dir/src/main.rs"
+  printf '[package]\nname="%s"\nversion="%s"\nedition="2021"\n[features]\ncustom-protocol=[]\n' "$exe" "$version" >"$dir/Cargo.toml"
+  printf 'fn main(){println!("fresh:%s 1Paper/%s ");}\n' "$exe" "$version" >"$dir/src/main.rs"
   "$CARGO" generate-lockfile --offline --manifest-path "$dir/Cargo.toml"
  done
  # Let Cargo initialize its cache tag before seeding stale host artifacts.
@@ -94,13 +97,23 @@ echo 'PASS allowlist: retry published both ZIPs without unrelated-sibling.txt'
  for web in "$paper/web" "$question/web"; do
   printf '{"scripts":{"build":"test -f dist/index.html"}}\n' >"$web/package.json"
  done
- /bin/bash "$F/tools/package-macos-preview.sh" "$F/target-out"
- for entry in '1Paper:MacOS/cpaper-desktop' '1Paper:Resources/core/cpaper-core' '1Question:MacOS/onequestion-desktop' '1Question:Resources/runtime/bin/onequestion-core'; do
-  name="${entry%:*}"; path="${entry#*:}"
-  unzip -p "$F/target-out/$name.zip" "$name.app/Contents/$path" >"$T/target-exe"
-  LC_ALL=C grep -aFq "fresh:${path##*/} [1Paper/$version]" "$T/target-exe"
+ for mode in env config; do
+  if [[ "$mode" = config ]]; then
+   unset CARGO_BUILD_TARGET
+   mkdir -p "$F/.cargo"
+   printf '[build]\ntarget="%s"\n' "$host" >"$F/.cargo/config.toml"
+  fi
+  # Poison the fingerprint-fresh executable in place (including its Cargo
+  # hardlink). Merely locating the active target without cleaning must fail.
+  cat /bin/echo >"$CARGO_TARGET_DIR/$host/release/cpaper-core"
+  /bin/bash "$F/tools/package-macos-preview.sh" "$F/target-out-$mode"
+  for entry in '1Paper:MacOS/cpaper-desktop' '1Paper:Resources/core/cpaper-core' '1Question:MacOS/onequestion-desktop' '1Question:Resources/runtime/bin/onequestion-core'; do
+   name="${entry%:*}"; path="${entry#*:}"
+   unzip -p "$F/target-out-$mode/$name.zip" "$name.app/Contents/$path" >"$T/target-exe"
+   LC_ALL=C grep -aFq "fresh:${path##*/} 1Paper/$version " "$T/target-exe"
+  done
+  echo "PASS $mode Cargo target: both ZIPs contain all four fresh $host binaries"
  done
- echo "PASS explicit Cargo target: both ZIPs contain all four fresh $CARGO_BUILD_TARGET binaries"
 )
 
 # Exercise the actual standalone entry point (including the real Cargo builds).
@@ -119,16 +132,38 @@ chmod +x "$T/path/cargo"
 PATH="$T/path:$PATH" bash "$P/scripts/package-preview.sh" "$T/standalone"
 for crate in core desktop; do
  line="$(grep -F "$P/$crate/Cargo.toml" "$BUILD_LOG")"
- for flag in --release --locked --offline; do [[ " $line " == *" $flag "* ]]; done
+ for flag in '--profile release' --locked --offline; do [[ " $line " == *" $flag "* ]]; done
 done
 unzip -p "$T/standalone/"*.zip '*/Contents/Resources/core/cpaper-core' >"$T/packaged-core"
+python3 -c 'import pathlib,sys; assert b"\0" + sys.argv[2].encode() + b"\0" in pathlib.Path(sys.argv[1]).read_bytes()' "$T/packaged-core" "1Paper/$version"
 strings "$T/packaged-core" >"$T/strings"
 grep -Fo "1Paper/$version" "$T/strings"
 if grep -Fq 'C-Paper/0.1 local-migration' "$T/strings"; then exit 1; fi
 echo 'PASS standalone: packaged core has current user agent'
-# Unlike the C fixture, a Rust &str may directly abut another string in
-# __TEXT,__const. Exercise the shared validator on the actual release core.
+# Run complete trusted-manifest, signing and ZIP round trips for each form.
 cp "$T/packaged-core" "$F/bin/cpaper-core"
-trust_fixture
-package "$F/real-core-out"
-echo 'PASS shared packager: accepted the actual current release core'
+trust_fixture; package "$F/real-core-out"
+echo 'PASS shared packager: actual current release core'
+strip "$F/bin/cpaper-core"
+trust_fixture; package "$F/stripped-out"
+echo 'PASS shared packager: stripped release core'
+native="$(lipo -archs "$F/bin/cpaper-core")"
+case "$native" in arm64) other=x86_64;; x86_64) other=arm64;; *) exit 1;; esac
+cp "$F/bin/cpaper-core" "$T/native"
+for identity in current stale; do
+ marker="1Paper/$version"; [[ "$identity" != stale ]] || marker+="extra"
+ printf '#include <stdio.h>\nint main(void){return puts(" %s") < 0;}\n' "$marker" |
+  cc -arch "$other" -x c - -o "$T/other"
+ if [[ "$identity" = current ]]; then
+  cp "$T/other" "$F/bin/cpaper-core"; trust_fixture; package "$F/other-out"
+  echo "PASS shared packager: thin $other"
+ fi
+ lipo -create "$T/native" "$T/other" -output "$F/bin/cpaper-core"
+ trust_fixture
+ if [[ "$identity" = current ]]; then
+  package "$F/universal-out"; echo 'PASS shared packager: universal release + alternate architecture'
+ else
+  reject 'Rejected cpaper-core'; [[ $last_rc == 1 ]]
+  echo 'PASS shared packager: rejected universal with stale alternate slice'
+ fi
+done

@@ -7,23 +7,16 @@ OUT="${1:?Usage: package-preview.sh NEW_OUTPUT_DIRECTORY}"
 source "$ROOT/scripts/rust-toolchain.sh"
 resolve_cargo "$ROOT"
 npm --prefix "$ROOT/web" run build
-for crate in core desktop; do
- target="${CARGO_TARGET_DIR:-$ROOT/$crate/target}"
- args=(--locked --offline --release --manifest-path "$ROOT/$crate/Cargo.toml" --target-dir "$target")
- # Relink our own crate even if an old/copied binary has a newer mtime;
- # keep cached third-party dependencies.
- "$CARGO" clean "${args[@]}" -p "cpaper-$crate"
- if [[ "$crate" = desktop ]]; then args+=(--features custom-protocol); fi
- "$CARGO" build "${args[@]}"
-done
+core="$(preview_build_bin "$ROOT/core" cpaper-core release "${CARGO_TARGET_DIR:-$ROOT/core/target}")"
+desktop="$(preview_build_bin "$ROOT/desktop" cpaper-desktop release "${CARGO_TARGET_DIR:-$ROOT/desktop/target}")"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 STAGE="$(mktemp -d /tmp/1paper-bundle.XXXXXX)"
 trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/1Paper Preview.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/core"
-cp -X "${CARGO_TARGET_DIR:-$ROOT/desktop/target}/release/cpaper-desktop" "$APP/Contents/MacOS/cpaper-desktop"
-cp -X "${CARGO_TARGET_DIR:-$ROOT/core/target}/release/cpaper-core" "$APP/Contents/Resources/core/cpaper-core"
+cp -X "$desktop" "$APP/Contents/MacOS/cpaper-desktop"
+cp -X "$core" "$APP/Contents/Resources/core/cpaper-core"
 ditto "$ROOT/web/dist" "$APP/Contents/Resources/web"
 cp -X "$ROOT/desktop/icons/1paper/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp -X "$ROOT/desktop/bundle/Info.plist" "$APP/Contents/Info.plist"
