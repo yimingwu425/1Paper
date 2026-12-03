@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  request,
-  subjectLabel,
-  type PaperFile,
-  type SearchResult,
-  type Subject,
-  ApiError,
-  type SourceAttempt,
-} from './api';
+import { request, subjectLabel, type PaperFile, type SearchResult, type Subject } from './api';
 import { type SearchQuery, seasonName } from './SubjectSearch';
 import type { Settings } from './Preferences';
 import type { Plan } from './DownloadPlan';
@@ -113,7 +105,6 @@ export function usePaperWorkspace() {
     setBusy('');
   }
   const [searchView, setSearchView] = useState<SearchView | null>(null);
-  const [failedAttempts, setFailedAttempts] = useState<SourceAttempt[]>([]);
   function settingsSaved(next: Settings) {
     invalidateInputs();
     setSelected([]);
@@ -216,7 +207,6 @@ export function usePaperWorkspace() {
     invalidateSelection();
     setSelected([]);
     setSearchView(null);
-    setFailedAttempts([]);
     setPreview(null);
   }
   function openLocalLibrary(result: SearchResult) {
@@ -232,7 +222,6 @@ export function usePaperWorkspace() {
     setLoading(true);
     setSelected([]);
     setError('');
-    setFailedAttempts([]);
     setPreview(null);
     setSearchView(null);
     const label =
@@ -247,7 +236,6 @@ export function usePaperWorkspace() {
     } catch (e) {
       if (id === searchId.current && !controller.signal.aborted) {
         setError((e as Error).message);
-        if (e instanceof ApiError) setFailedAttempts(e.details.attempts ?? []);
       }
     } finally {
       if (id === searchId.current) setLoading(false);
@@ -271,7 +259,6 @@ export function usePaperWorkspace() {
     changeFavorite,
     searchView,
     openLocalLibrary,
-    failedAttempts,
     invalidateInputs,
     search,
     loading,

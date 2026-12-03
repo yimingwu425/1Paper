@@ -5,32 +5,12 @@ export type PaperFile = {
   source_url: string;
   source?: string;
 };
-export type SourceAttempt = {
-  source: string;
-  status: 'ok' | 'empty' | 'failed';
-  error?: string;
-  file_count?: number;
-  cache?: 'stale' | 'fresh' | 'network' | 'uncached' | 'miss';
-  age_seconds?: number;
-  retry_in_seconds?: number | null;
-};
 export type PaperGroup = { id: string; number: string; files: PaperFile[] };
 export type SearchResult = {
-  source: string;
-  source_mode?: string;
-  attempts?: SourceAttempt[];
+  catalogue_warning?: string | null;
   groups: PaperGroup[];
   warnings?: string[];
 };
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    public details: { attempts?: SourceAttempt[]; source_mode?: string } = {},
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   const body = await response.text();
@@ -40,8 +20,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new Error(response.ok ? '服务返回了非 JSON 内容' : `服务暂不可用（${response.status}）`);
   }
-  if (!response.ok)
-    throw new ApiError(data.error || data.message || `请求失败（${response.status}）`, data);
+  if (!response.ok) throw new Error(data.error || data.message || `请求失败（${response.status}）`);
   return data as T;
 }
 export type Subject = { code: string; name: string };
@@ -71,3 +50,6 @@ export const fileLabel = (kind: string) =>
     ir: '其他资料（IR）',
     sr: '其他资料（SR）',
   })[kind.toLowerCase()] || '其他资料（' + kind.toUpperCase() + '）';
+
+export const sourceName = (source: string) =>
+  source === 'frankcie' ? 'FrankCIE' : source === 'local' ? '本地题库' : source;

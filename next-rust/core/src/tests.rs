@@ -23,9 +23,11 @@ fn redirect() {
         "https://cie.fraft.cn.evil.test/x",
         "https://cie.fraft.cn:8443/x",
     ] {
-        assert!(!allowed(&s.parse().unwrap()))
+        assert!(!allowed_provider_url(&s.parse().unwrap()))
     }
-    assert!(allowed(&"https://cie.fraft.cn/x".parse().unwrap()));
+    assert!(allowed_provider_url(
+        &"https://cie.fraft.cn/x".parse().unwrap()
+    ));
 }
 #[test]
 fn collect_only_papers() {

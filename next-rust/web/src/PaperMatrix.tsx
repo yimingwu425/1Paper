@@ -6,6 +6,7 @@ type Row = {
   season: string;
   status: 'available' | 'empty' | 'unknown';
   groups: Group[];
+  error?: string | null;
 };
 const columns = ['1', '2', '3', '4', '5', '6', 'GT/ER'];
 function cells(row: Row, column: string) {
@@ -22,13 +23,11 @@ function files(groups: Group[], column: string) {
 }
 export function PaperMatrix({
   subject,
-  sourceMode,
   onPreview,
   onDownload,
   busy,
 }: {
   subject: Subject;
-  sourceMode: string;
   onPreview: (f: PaperFile) => void;
   onDownload: (ids: string[]) => void;
   busy: boolean;
@@ -74,7 +73,7 @@ export function PaperMatrix({
         if (!signal.signal.aborted) setError(error.message);
       });
     return () => signal.abort();
-  }, [subject.code, sourceMode, range, retry]);
+  }, [subject.code, range, retry]);
   const columnFiles = (column: string) =>
     Array.from(new Set(rows?.flatMap((row) => files(cells(row, column), column).map((f) => f.id))));
   const selectedFiles = Array.from(
@@ -174,7 +173,7 @@ export function PaperMatrix({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.year + row.season}>
-                    <th scope="row">
+                    <th scope="row" title={row.error ?? undefined}>
                       {row.year} {row.season}
                     </th>
                     {columns.map((col) => {
@@ -197,7 +196,7 @@ export function PaperMatrix({
                                 <span key={b}>{b}</span>
                               ))}
                             </button>
-                          ) : row.status === 'unknown' ? (
+                          ) : row.status === 'unknown' || row.error ? (
                             '?'
                           ) : (
                             '—'
@@ -259,7 +258,9 @@ export function PaperMatrix({
               </button>
               {rows.some(
                 (r) =>
-                  r.year >= Number(bulkFrom) && r.year <= Number(bulkTo) && r.status === 'unknown',
+                  r.year >= Number(bulkFrom) &&
+                  r.year <= Number(bulkTo) &&
+                  (r.status === 'unknown' || r.error),
               ) && <small>部分考季尚未核实，清单只含已找到的原件。</small>}
             </fieldset>
           )}

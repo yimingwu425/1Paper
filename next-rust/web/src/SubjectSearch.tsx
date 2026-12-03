@@ -22,7 +22,6 @@ export function SubjectSearch({
   onInvalidate,
   onSelected,
   initialSubject,
-  sourceMode = 'auto',
 }: {
   loading: boolean;
   compact: boolean;
@@ -33,13 +32,14 @@ export function SubjectSearch({
   onInvalidate: () => void;
   onSelected?: (s: Subject | null) => void;
   initialSubject?: Subject | null;
-  sourceMode?: string;
 }) {
   const {
     subjects: catalogue,
     error: catalogueError,
+    warning: catalogueWarning,
+    loading: catalogueLoading,
     reload: reloadCatalogue,
-  } = useCatalogue(sourceMode);
+  } = useCatalogue();
   const [query, setQuery] = useState(''),
     [subject, setSubject] = useState<Subject | null>(null);
   const [year, setYear] = useState(String(new Date().getFullYear())),
@@ -113,7 +113,7 @@ export function SubjectSearch({
       availabilityId.current++;
       abort.abort();
     };
-  }, [precise, subject, year, retry, sourceMode]);
+  }, [precise, subject, year, retry]);
   function invalidate() {
     onInvalidate();
     availabilityId.current++;
@@ -341,8 +341,13 @@ export function SubjectSearch({
               题源目录暂不可用：{catalogueError}。仍可手输四位代码。
             </p>
           )}
-          {!catalogue.length && !catalogueError && <p role="status">正在读取科目目录…</p>}
-          {catalogueError && (
+          {catalogueWarning && (
+            <p className="catalogue-note" role="status">
+              {catalogueWarning}
+            </p>
+          )}
+          {catalogueLoading && <p role="status">正在读取科目目录…</p>}
+          {(catalogueError || catalogueWarning) && (
             <button className="text-button" onClick={reloadCatalogue}>
               <RefreshCw size={13} />
               重新读取目录

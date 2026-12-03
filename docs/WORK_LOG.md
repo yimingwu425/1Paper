@@ -8,3 +8,8 @@
 - Added a source-only inventory and Linux verification workflow. The main branch, original Swift repository, Mac project, and user data are unchanged.
 - Re-ran Linux verification: 68 Rust tests and 65 frontend tests passed, Rust/TypeScript/Vite builds passed, shell syntax and Rust formatting passed. An isolated real-HTTP smoke check passed with synthetic data.
 - Live provider success, browser UI, macOS/Tauri, and native directory-picker validation remain unverified. See `CLOUD_VERIFICATION.md` for exact boundaries.
+
+## 2026-12-03: Keep one online source
+
+- FrankCIE is the only online catalogue and PDF origin. Imported Local Library files remain available offline and retain their own provenance.
+- Legacy source preferences are ignored; queue entries for removed sources remain visible but are not retried. Existing history and local PDFs are not rewritten.

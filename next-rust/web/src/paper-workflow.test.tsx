@@ -45,7 +45,6 @@ it('requires an explicit directory year apply, matches real components, and batc
   render(
     <PaperMatrix
       subject={{ code: '9702', name: 'Physics' }}
-      sourceMode="auto"
       onDownload={download}
       onPreview={vi.fn()}
       busy={false}

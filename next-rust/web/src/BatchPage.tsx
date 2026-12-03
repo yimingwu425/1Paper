@@ -19,7 +19,7 @@ export function BatchPage({
   onSettings: (s: Settings) => void;
   onStarted: () => void;
 }) {
-  const catalog = useCatalogue(settings?.source_mode),
+  const catalog = useCatalogue(),
     [subject, setSubject] = useSessionValue('1paper.batch.subject', ''),
     [from, setFrom] = useSessionValue('1paper.batch.from', String(new Date().getFullYear() - 2)),
     [to, setTo] = useSessionValue('1paper.batch.to', String(new Date().getFullYear())),
@@ -57,7 +57,6 @@ export function BatchPage({
   }, [
     settings?.download_dir,
     settings?.merge_folders,
-    settings?.source_mode,
     settings?.download_concurrency,
     settings?.requests_per_second,
   ]);
@@ -140,9 +139,9 @@ export function BatchPage({
             </datalist>
           </label>
           {known && <p className="chosen-subject">{subjectLabel(known)}</p>}
-          {catalog.error && (
+          {(catalog.error || catalog.warning) && (
             <p className="quiet">
-              目录暂不可用，仍可输入四位代码。
+              {catalog.warning || '目录暂不可用，仍可输入四位代码。'}
               <button type="button" className="text-button" onClick={catalog.reload}>
                 重新读取目录
               </button>

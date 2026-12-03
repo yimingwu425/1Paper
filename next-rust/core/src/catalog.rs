@@ -48,17 +48,7 @@ pub(super) fn subject_request(client: &reqwest::Client) -> reqwest::RequestBuild
         .header("Content-Length", "0")
         .body("")
 }
-async fn catalog_source(app: &App, source: &str) -> Result<Vec<Subject>, ErrApi> {
-    match source {
-        "easypaper" => return crate::provider_easypaper::subjects(&app.client).await,
-        "pastpapers" => return crate::provider_html::subjects(&app.client).await,
-        _ => {}
-    }
-    if source != "frankcie" {
-        return Err(upstream(format!(
-            "{source}科目目录尚不可用；可手动输入四位代码搜索"
-        )));
-    }
+async fn frankcie_subjects(app: &App) -> Result<Vec<Subject>, ErrApi> {
     let response = subject_request(&app.client)
         .send()
         .await
@@ -68,35 +58,18 @@ async fn catalog_source(app: &App, source: &str) -> Result<Vec<Subject>, ErrApi>
     Ok(parse_subjects(&raw))
 }
 pub(super) async fn subjects(State(app): State<App>) -> Result<Json<Value>, ErrApi> {
-    let mode = read_settings(&app).await?.source_mode;
-    let local = if mode == "auto" {
-        local_library::list(&app).await?
-    } else {
-        vec![]
-    };
-    let remote = directory(&app, &mode, "subjects", |source| {
-        let app = &app;
-        async move { catalog_source(app, &source).await }
-    })
-    .await;
-    let (mut source, subjects, mut attempts) = match remote {
-        Ok(v) => v,
+    let local = local_library::list(&app).await?;
+    let (subjects, warning) = match directory(&app, "subjects", || frankcie_subjects(&app)).await {
+        Ok(result) => result,
         Err((_, Json(e))) if !local.is_empty() => (
-            "none".into(),
             vec![],
-            e["attempts"].as_array().cloned().unwrap_or_default(),
+            Some(format!(
+                "FrankCIE 目录不可用，仅显示本地科目：{}",
+                message(&e)
+            )),
         ),
         Err(e) => return Err(e),
     };
-    if !local.is_empty() {
-        source = if subjects.is_empty() {
-            "local"
-        } else {
-            "merged"
-        }
-        .into();
-        attempts.push(json!({"source":"local","status":"ok","file_count":local.len()}));
-    }
     let mut unique = BTreeMap::new();
     for item in subjects {
         unique.entry(item.code.clone()).or_insert(item);
@@ -111,7 +84,7 @@ pub(super) async fn subjects(State(app): State<App>) -> Result<Json<Value>, ErrA
     }
     let subjects: Vec<_> = unique.into_values().collect();
     Ok(Json(
-        json!({"source":source,"source_mode":mode,"attempts":attempts,"subjects":subjects,"basis":"source-listing"}),
+        json!({"catalogue_warning":warning,"subjects":subjects,"basis":"source-listing"}),
     ))
 }
 #[derive(Deserialize)]
@@ -128,22 +101,19 @@ pub(super) async fn availability(
         year: q.year,
         season: "Jun".into(),
     })?;
-    let mode = read_settings(&app).await?.source_mode;
     let mut seasons = vec![];
     let mut latest = None;
     let mut complete = true;
     let app_ref = &app;
-    let mode_ref = &mode;
     let q_ref = &q;
     let tasks = ["Mar", "Jun", "Nov"].into_iter().map(|season| async move {
-        let result = search_with_mode(
+        let result = search_papers(
             app_ref,
             &Search {
                 subject: q_ref.subject.clone(),
                 year: q_ref.year,
                 season: season.into(),
             },
-            mode_ref,
         )
         .await;
         (season, result)
@@ -157,19 +127,20 @@ pub(super) async fn availability(
                     .flatten()
                     .map(|g| g["files"].as_array().map_or(0, Vec::len))
                     .sum();
+                complete &= v["catalogue_warning"].is_null();
                 if count > 0 {
                     latest = Some(season);
                 }
-                seasons.push(json!({"season":season,"status":if count>0{"available"}else{"empty"},"file_count":count,"source":v["source"],"attempts":v["attempts"]}));
+                seasons.push(json!({"season":season,"status":if count>0{"available"}else if v["catalogue_warning"].is_null(){"empty"}else{"unknown"},"file_count":count,"error":v["catalogue_warning"]}));
             }
             Err((_, Json(e))) => {
                 complete = false;
-                seasons.push(json!({"season":season,"status":"unknown","file_count":null,"error":e["error"],"attempts":e["attempts"]}));
+                seasons.push(json!({"season":season,"status":"unknown","file_count":null,"error":e["error"]}));
             }
         }
     }
     Ok(Json(
-        json!({"source":mode,"source_mode":mode,"subject":q.subject,"year":q.year,"complete":complete,"seasons":seasons,"latest_available_season":latest,"coverage":"requested-year-only","basis":"source-listing; individual PDFs not verified"}),
+        json!({"subject":q.subject,"year":q.year,"complete":complete,"seasons":seasons,"latest_available_season":latest,"coverage":"requested-year-only","basis":"source-listing; individual PDFs not verified"}),
     ))
 }
 
@@ -193,7 +164,6 @@ pub(super) async fn matrix(
         year: from,
         season: "Jun".into(),
     })?;
-    let mode = read_settings(&app).await?.source_mode;
     let fragments = (from..=to)
         .rev()
         .flat_map(|year| (0..3).map(move |index| (year, index)));
@@ -201,20 +171,19 @@ pub(super) async fn matrix(
         .map(|(year, index)| {
             let app = app.clone();
             let query = Search { subject: q.subject.clone(), year, season: ["Nov", "Jun", "Mar"][index].into() };
-            let mode = mode.clone();
             async move {
-                let row = match search_with_mode(&app, &query, &mode).await {
-                    Ok(Json(v)) => json!({"year":year,"season":query.season,"status":if v["groups"].as_array().is_some_and(|a|!a.is_empty()){"available"}else{"empty"},"groups":v["groups"]}),
+                let row = match search_papers(&app, &query).await {
+                    Ok(Json(v)) => json!({"year":year,"season":query.season,"status":if v["groups"].as_array().is_some_and(|a|!a.is_empty()){"available"}else if v["catalogue_warning"].is_null(){"empty"}else{"unknown"},"groups":v["groups"],"error":v["catalogue_warning"]}),
                     Err((_,Json(v))) => json!({"year":year,"season":query.season,"status":"unknown","error":v["error"],"groups":[]}),
                 };
                 ((to-year,index),row)
             }
         })
-        // Let at most two seasons contact providers concurrently.
+        // Let at most two seasons contact FrankCIE concurrently.
         .buffer_unordered(2)
         .collect::<BTreeMap<_,_>>()
         .await;
     Ok(Json(
-        json!({"subject":q.subject,"source_mode":mode,"rows":rows.into_values().collect::<Vec<_>>()}),
+        json!({"subject":q.subject,"rows":rows.into_values().collect::<Vec<_>>()}),
     ))
 }

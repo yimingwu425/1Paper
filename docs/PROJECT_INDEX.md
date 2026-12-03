@@ -3,12 +3,11 @@
 This private repository contains the Rust/React continuation only. The separate
 Swift repository and user data are not part of this change.
 
-- `next-rust/core/src/providers.rs`: explicit source selection, automatic fallback, and source-attempt records.
-- `next-rust/core/src/provider_easypaper.rs`: EasyPaper directory protocol and fresh download URLs.
-- `next-rust/core/src/provider_html.rs`: bounded PastPapers and PapaCambridge listing adapters.
+- `next-rust/core/src/providers.rs`: FrankCIE catalogue, URL validation, and offline listing cache.
+- `next-rust/core/src/{local_library,paper_preview,merge_print}.rs`: imported PDFs, reader companions, and offline merge-print.
 - `next-rust/core/src/download_jobs.rs`: persisted queue, concurrency, request pacing, cancellation, and 429 cooldown.
 - `next-rust/core/src/{preferences,batch_preview,storage,study_batch}.rs`: settings, frozen previews, source verification, and Study handoff protections.
-- `next-rust/web/src/{SourceSettings,SourceAttempts}.tsx`: source/rate settings and attempt provenance.
+- `next-rust/web/src/SourceSettings.tsx`: download concurrency and request-rate settings.
 - `next-rust/web/src/settings.ts`: serialized settings updates.
 - `next-rust/scripts/verify-cloud.sh`: offline Linux core/frontend verification, after dependencies are installed.
 - `docs/CLOUD_VERIFICATION.md`: verified results and remaining acceptance boundaries.

@@ -18,13 +18,7 @@ fn companion_name(paper: &Paper, subject: &str, session: &str, variant: &str) ->
             }
     })
 }
-async fn known(
-    app: &App,
-    selected: &Paper,
-    subject: &str,
-    session: &str,
-    variant: &str,
-) -> [Option<Paper>; 3] {
+async fn known(app: &App, subject: &str, session: &str, variant: &str) -> [Option<Paper>; 3] {
     let files = app.files.lock().await;
     let candidates: Vec<_> = files
         .values()
@@ -35,13 +29,7 @@ async fn known(
             .iter()
             .copied()
             .filter(|p| p.kind == role)
-            .min_by_key(|p| {
-                (
-                    p.source != "local",
-                    p.source != selected.source,
-                    p.id.as_str(),
-                )
-            })
+            .min_by_key(|p| (p.source != "local", p.id.as_str()))
             .cloned()
     })
 }
@@ -65,26 +53,25 @@ pub(super) async fn companions(
         .lock()
         .await
         .extend(local.into_iter().map(|p| (p.id.clone(), p)));
-    let mut matched = known(&app, &selected, &subject, &session, &variant).await;
+    let mut matched = known(&app, &subject, &session, &variant).await;
     let mut catalogue_error = None;
     if q.lookup && matched.iter().any(Option::is_none) {
-        let mode = read_settings(&app).await?.source_mode;
         let (prefix, year) = session.split_at(1);
         let year = 2000 + year.parse::<u16>().map_err(|_| bad("无效考季"))?;
-        if let Err((_, Json(e))) = search_with_mode(
+        catalogue_error = match search_papers(
             &app,
             &Search {
                 subject: subject.clone(),
                 year,
                 season: prefix.into(),
             },
-            &mode,
         )
         .await
         {
-            catalogue_error = e["error"].as_str().map(str::to_owned);
-        }
-        matched = known(&app, &selected, &subject, &session, &variant).await;
+            Ok(Json(result)) => result["catalogue_warning"].as_str().map(str::to_owned),
+            Err((_, Json(e))) => Some(message(&e).to_owned()),
+        };
+        matched = known(&app, &subject, &session, &variant).await;
     }
     let [ms, gt, er] = matched;
     Ok(Json(
@@ -128,7 +115,7 @@ mod tests {
             assert_eq!(uploaded["file"]["filename"], name);
             assert_eq!(uploaded["duplicate"], false);
         }
-        let id = paper_id("local", names[0]);
+        let id = local_library::paper_id(names[0]);
         app.files.lock().await.retain(|key, _| key == &id);
         let Json(result) = companions(
             State(app.clone()),

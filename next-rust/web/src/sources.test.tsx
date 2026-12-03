@@ -4,7 +4,6 @@ import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { Settings, SaveDirectory, SettingsPage, saveSettings } from './Preferences';
 import { SourceSettings } from './SourceSettings';
-import { SourceAttempts } from './SourceAttempts';
 import { BatchPage } from './BatchPage';
 import { DownloadPlan, Plan } from './DownloadPlan';
 import { QueuePanel } from './QueuePanel';
@@ -12,7 +11,6 @@ import { App } from './App';
 const initial: Settings = {
   download_dir: '/papers',
   merge_folders: false,
-  source_mode: 'auto',
   download_concurrency: 4,
   requests_per_second: 5,
 };
@@ -63,7 +61,6 @@ it('has no provider selector and saves download limits without losing other fiel
   await waitFor(() =>
     expect(saved).toHaveBeenCalledWith({
       ...stored,
-      source_mode: 'auto',
       download_concurrency: 4,
       requests_per_second: 2,
     }),
@@ -100,13 +97,12 @@ it('preserves drafts on failed save and permits one explicit retry under StrictM
   await screen.findByText(/保存失败：磁盘写入失败/);
   expect(vi.mocked(fetch).mock.calls.filter((c) => c[1]?.method === 'PUT')).toHaveLength(1);
   expect((screen.getByLabelText('同时下载文件数') as HTMLInputElement).value).toBe('7');
-  expect(stored.source_mode).toBe('auto');
   fail = false;
   fireEvent.click(button);
   await screen.findByText('已保存');
   expect(stored.download_concurrency).toBe(7);
 });
-it('keeps directory drafts while source settings save and preserves sources when the directory saves', async () => {
+it('keeps directory drafts while download settings save and preserves limits when the directory saves', async () => {
   render(<SettingsHarness />);
   fireEvent.change(screen.getByLabelText('保存文件夹路径'), { target: { value: '/my-draft' } });
   fireEvent.click(screen.getByLabelText('合并年份文件夹（平铺保存）'));
@@ -122,7 +118,7 @@ it('keeps directory drafts while source settings save and preserves sources when
   expect(stored.download_concurrency).toBe(6);
   expect(stored.merge_folders).toBe(true);
 });
-it('restores the disabled save button when a source draft returns to its saved value', () => {
+it('restores the disabled save button when a download limit returns to its saved value', () => {
   render(<SourceSettings settings={initial} onSaved={vi.fn()} />);
   const button = screen.getByRole('button', { name: '保存下载设置' }) as HTMLButtonElement;
   fireEvent.change(screen.getByLabelText('同时下载文件数'), { target: { value: '6' } });
@@ -132,10 +128,10 @@ it('restores the disabled save button when a source draft returns to its saved v
 });
 it('serializes two settings editors so the second cannot erase the first', async () => {
   await Promise.all([
-    saveSettings({ source_mode: 'easypaper' }),
+    saveSettings({ download_concurrency: 8 }),
     saveSettings({ download_dir: '/next' }),
   ]);
-  expect(stored).toEqual({ ...initial, source_mode: 'easypaper', download_dir: '/next' });
+  expect(stored).toEqual({ ...initial, download_concurrency: 8, download_dir: '/next' });
 });
 it('preserves typed directory and merge drafts after cancelling the native picker', async () => {
   vi.mocked(fetch).mockImplementation(async (url, init) =>
@@ -159,40 +155,13 @@ it('preserves typed directory and merge drafts after cancelling the native picke
   );
   expect(dirty).toHaveBeenLastCalledWith(true);
 });
-it('shows fallback outcomes and the selected source without disguising failures as empty results', () => {
-  render(
-    <SourceAttempts
-      mode="auto"
-      source="easypaper"
-      attempts={[
-        { source: 'frankcie', status: 'failed', error: 'HTTP 429' },
-        { source: 'easypaper', status: 'ok', file_count: 2 },
-      ]}
-    />,
-  );
-  expect(screen.getByText('结果来自 EasyPaper')).toBeTruthy();
-  expect(screen.getByText('查询失败')).toBeTruthy();
-  expect(screen.getByText('HTTP 429')).toBeTruthy();
-  expect(screen.getByText('找到 2 份文件')).toBeTruthy();
-});
-it('renders all failed source attempts from an actual error response and allows manual season selection', async () => {
+it('reports FrankCIE errors without treating an unconfirmed season as empty', async () => {
   vi.mocked(fetch).mockImplementation(async (url, init) =>
     String(url).includes('/api/search')
-      ? response(
-          {
-            error: '所有题源均失败',
-            source_mode: 'auto',
-            attempts: ['frankcie', 'easypaper', 'pastpapers', 'papacambridge'].map((source) => ({
-              source,
-              status: 'failed',
-              error: 'timeout',
-            })),
-          },
-          502,
-        )
+      ? response({ error: 'FrankCIE 查询超时' }, 502)
       : String(url).includes('/availability')
         ? response({
-            seasons: [{ season: 'Jun', status: 'unknown', file_count: 0 }],
+            seasons: [{ season: 'Jun', status: 'unknown', file_count: null }],
             latest_available_season: null,
           })
         : baseline(url, init),
@@ -204,12 +173,10 @@ it('renders all failed source attempts from an actual error response and allows 
   fireEvent.click(screen.getByLabelText('手动选择未确认考季'));
   fireEvent.change(screen.getByLabelText('考季'), { target: { value: 'Jun' } });
   fireEvent.click(screen.getByRole('button', { name: '查找试卷' }));
-  await screen.findByText('所有题源均失败');
-  expect(screen.getByText('查询详情')).toBeTruthy();
-  expect(screen.getAllByText('查询失败')).toHaveLength(4);
-  expect(screen.queryByText('未找到文件')).toBe(null);
+  await screen.findByText('FrankCIE 查询超时');
+  expect(screen.queryByText('未找到试卷')).toBeNull();
 });
-it('invalidates a pending batch preview after source or rate settings change and never starts a job', async () => {
+it('invalidates a pending batch preview after rate settings change and never starts a job', async () => {
   let finish!: (r: Response) => void;
   vi.mocked(fetch).mockImplementation(async (url, init) =>
     String(url) === '/api/batch/preview'
@@ -225,7 +192,7 @@ it('invalidates a pending batch preview after source or rate settings change and
   fireEvent.click(screen.getByRole('button', { name: '预览批量清单' }));
   rerender(
     <BatchPage
-      settings={{ ...initial, source_mode: 'easypaper', requests_per_second: 2 }}
+      settings={{ ...initial, requests_per_second: 2 }}
       onSettings={vi.fn()}
       onStarted={vi.fn()}
     />,
@@ -259,7 +226,6 @@ it('keeps all-failed batch plans non-startable even after acknowledging partial 
         status: 'failed',
         file_count: 0,
         error: 'all failed',
-        attempts: [{ source: 'frankcie', status: 'failed', error: 'timeout' }],
       },
     ],
     files: [],
@@ -267,7 +233,6 @@ it('keeps all-failed batch plans non-startable even after acknowledging partial 
     count: 0,
     save_directory: '/papers',
     merge_folders: false,
-    source_mode: 'frankcie',
     download_concurrency: 4,
     requests_per_second: 5,
   };
@@ -276,7 +241,6 @@ it('keeps all-failed batch plans non-startable even after acknowledging partial 
   expect(
     (screen.getByRole('button', { name: '开始下载 0 份' }) as HTMLButtonElement).disabled,
   ).toBe(true);
-  expect(screen.getByText('查询详情')).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
 });
 it('shows real cooldown and keeps cancellation available without automatic retry', async () => {
@@ -300,7 +264,6 @@ it('shows real cooldown and keeps cancellation available without automatic retry
         total: 1,
         cooldown_until_ms: Date.now() + 30000,
         waiting_reason: '429',
-        source_mode: 'auto',
         download_concurrency: 4,
         requests_per_second: 5,
       },
@@ -313,7 +276,7 @@ it('shows real cooldown and keeps cancellation available without automatic retry
   expect(vi.mocked(fetch).mock.calls.every((c) => !c[1]?.method)).toBe(true);
 });
 
-it('keeps a dirty directory blocking preview when external source settings change', () => {
+it('keeps a dirty directory blocking preview when external download settings change', () => {
   const { rerender } = render(
     <BatchPage settings={initial} onSettings={vi.fn()} onStarted={vi.fn()} />,
   );
@@ -321,7 +284,7 @@ it('keeps a dirty directory blocking preview when external source settings chang
   fireEvent.change(screen.getByLabelText('保存文件夹路径'), { target: { value: '/unsaved' } });
   rerender(
     <BatchPage
-      settings={{ ...initial, source_mode: 'easypaper' }}
+      settings={{ ...initial, download_concurrency: 7 }}
       onSettings={vi.fn()}
       onStarted={vi.fn()}
     />,
@@ -342,7 +305,7 @@ it('reads queue provenance from the real nested file contract and counts interru
             id: 'x',
             filename: 'x.pdf',
             destination: '/x.pdf',
-            file: { source: 'pastpapers' },
+            file: { source: 'frankcie' },
             status: 'interrupted',
             downloaded_bytes: 0,
           },
@@ -356,12 +319,12 @@ it('reads queue provenance from the real nested file contract and counts interru
     }),
   );
   render(<QueuePanel />);
-  await screen.findByText('来源：PastPapers');
+  await screen.findByText('来源：FrankCIE');
   expect((screen.getByLabelText('下载任务已处理份数') as HTMLProgressElement).value).toBe(1);
 });
 
 it.each(['success', 'cancel', 'failure'])(
-  'serializes a pending picker before a source save (%s), without losing fields or drafts',
+  'serializes a pending picker before a download settings save (%s), without losing fields or drafts',
   async (outcome) => {
     let finish!: (r: Response) => void;
     vi.mocked(fetch).mockImplementation(async (url, init) =>
@@ -399,7 +362,7 @@ it.each(['success', 'cancel', 'failure'])(
   },
 );
 
-it('queues a picker behind an unfinished source PUT and publishes snapshots in mutation order', async () => {
+it('queues a picker behind an unfinished download settings PUT and publishes snapshots in mutation order', async () => {
   let finishPut!: (r: Response) => void;
   const published: Settings[] = [];
   vi.mocked(fetch).mockImplementation(async (url, init) => {
@@ -442,7 +405,6 @@ it('queues a picker behind an unfinished source PUT and publishes snapshots in m
     ['/papers', 6],
     ['/after-source', 6],
   ]);
-  expect(stored.source_mode).toBe('auto');
   expect((screen.getByLabelText('同时下载文件数') as HTMLInputElement).value).toBe('6');
 });
 
@@ -527,27 +489,13 @@ it('publishes durable directory changes after its editor unmounts', async () => 
     expect(saved).toHaveBeenCalledWith({ ...initial, download_dir: '/late-choice' }),
   );
 });
-it('normalizes an old manual provider before querying, while preserving saved paths and limits', async () => {
-  stored = {
-    ...initial,
-    source_mode: 'easypaper',
-    download_dir: '/existing',
-    download_concurrency: 7,
-  };
-  const calls: string[] = [];
-  vi.mocked(fetch).mockImplementation(async (url, init) => {
-    calls.push(String(url) + (init?.method || 'GET'));
-    return baseline(url, init);
-  });
+it('reads settings without rewriting them before requesting the catalogue', async () => {
+  stored = { ...initial, download_dir: '/existing', download_concurrency: 7 };
   render(<App />);
   await screen.findByText('数学');
-  expect(stored).toEqual({
-    ...initial,
-    source_mode: 'auto',
-    download_dir: '/existing',
-    download_concurrency: 7,
-  });
-  expect(calls.indexOf('/api/settingsPUT')).toBeLessThan(calls.indexOf('/api/catalog/subjectsGET'));
   fireEvent.click(screen.getByRole('button', { name: '设置' }));
   expect(screen.queryByLabelText('查询题源')).toBeNull();
+  expect(screen.getByText('当前：/existing')).toBeTruthy();
+  expect((screen.getByLabelText('同时下载文件数') as HTMLInputElement).value).toBe('7');
+  expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
 });

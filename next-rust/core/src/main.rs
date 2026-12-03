@@ -1,8 +1,6 @@
 mod local_library;
 mod merge_print;
 mod paper_preview;
-mod provider_easypaper;
-mod provider_html;
 mod providers;
 use providers::*;
 mod legacy_data;
@@ -110,9 +108,6 @@ fn collect(v: &Value, out: &mut Vec<String>) {
         _ => {}
     }
 }
-fn allowed(url: &reqwest::Url) -> bool {
-    allowed_provider_url(url)
-}
 fn query_parts(q: &Search) -> Result<(&'static str, char), ErrApi> {
     if q.subject.len() != 4
         || !q.subject.bytes().all(|b| b.is_ascii_digit())
@@ -128,13 +123,10 @@ fn query_parts(q: &Search) -> Result<(&'static str, char), ErrApi> {
     }
 }
 async fn health() -> Json<Value> {
-    Json(
-        json!({"status":"ok","version":"0.1.0","sources":["frankcie","easypaper","pastpapers","papacambridge"]}),
-    )
+    Json(json!({"status":"ok","version":"0.1.0","online_source":FRANKCIE}))
 }
 async fn search(State(app): State<App>, Query(q): Query<Search>) -> Result<Json<Value>, ErrApi> {
-    let mode = read_settings(&app).await?.source_mode;
-    search_with_mode(&app, &q, &mode).await
+    search_papers(&app, &q).await
 }
 async fn lookup(app: &App, id: &str) -> Result<Paper, ErrApi> {
     if parse(id.rsplit_once('~').map_or(id, |(_, name)| name)).is_none() {
@@ -258,7 +250,7 @@ fn source_client() -> reqwest::Client {
         .timeout(std::time::Duration::from_secs(45))
         .user_agent(&BUILD_ID[1..BUILD_ID.len() - 1])
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() > 5 || !allowed(attempt.url()) {
+            if attempt.previous().len() > 5 || !allowed_provider_url(attempt.url()) {
                 attempt.error("题源重定向目标不在允许列表")
             } else {
                 attempt.follow()

@@ -1,9 +1,12 @@
 use super::*;
 const PREFIX: &str = "1product-local:sha256:";
+pub(super) fn paper_id(filename: &str) -> String {
+    format!("local~{filename}")
+}
 pub(super) fn digest(p: &Paper) -> Option<&str> {
     let hash = p.source_url.strip_prefix(PREFIX)?;
     (p.source == "local"
-        && p.id == paper_id("local", &p.filename)
+        && p.id == paper_id(&p.filename)
         && parse(&p.filename)?.2 == p.kind
         && p.logical_path.is_none()
         && hash.len() == 64
@@ -55,7 +58,7 @@ pub(super) async fn upload(
     }
     let hash = format!("{:x}", Sha256::digest(&body));
     let paper = Paper {
-        id: paper_id("local", &name),
+        id: paper_id(&name),
         source: "local".into(),
         source_url: format!("{PREFIX}{hash}"),
         filename: name.clone(),

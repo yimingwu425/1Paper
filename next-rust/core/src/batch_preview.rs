@@ -32,8 +32,6 @@ pub(super) struct BatchPreview {
     pub(super) count: usize,
     pub(super) save_directory: String,
     pub(super) merge_folders: bool,
-    #[serde(default = "default_source_mode")]
-    pub(super) source_mode: String,
     #[serde(default = "default_concurrency")]
     pub(super) download_concurrency: usize,
     #[serde(default = "default_rate")]
@@ -136,11 +134,12 @@ async fn freeze(
         token: token.clone(),
         count: frozen.len(),
         files: frozen,
-        complete: queries.iter().all(|q| q["status"] != "failed"),
+        complete: queries
+            .iter()
+            .all(|q| !matches!(q["status"].as_str(), Some("failed" | "partial"))),
         queries,
         save_directory: settings.download_dir,
         merge_folders: settings.merge_folders,
-        source_mode: settings.source_mode,
         download_concurrency: settings.download_concurrency,
         requests_per_second: settings.requests_per_second,
     };
@@ -187,21 +186,18 @@ pub(super) async fn batch_preview(
         .collect();
     let app_ref = app.clone();
     let subject = req.subject.clone();
-    let mode = settings.source_mode.clone();
     let results: Vec<_> = futures_util::stream::iter(queries)
         .map(|(year, season)| {
             let app = app_ref.clone();
             let subject = subject.clone();
-            let mode = mode.clone();
             async move {
-                let result = search_with_mode(
+                let result = search_papers(
                     &app,
                     &Search {
                         subject,
                         year,
                         season: season.clone(),
                     },
-                    &mode,
                 )
                 .await;
                 (year, season, result)
@@ -230,9 +226,10 @@ fn aggregate_results(
                         if matches_selection(&p.filename,papers,include_ms){files.push(p);count+=1}
                     }
                 }
-                reports.push(json!({"year":year,"season":season,"status":if count>0{"ok"}else{"empty"},"file_count":count,"source":value["source"],"source_mode":value["source_mode"],"attempts":value["attempts"]}));
+                let warning = value["catalogue_warning"].as_str();
+                reports.push(json!({"year":year,"season":season,"status":if warning.is_some(){"partial"}else if count>0{"ok"}else{"empty"},"file_count":count,"error":warning}));
             },
-            Err((_,Json(e)))=>reports.push(json!({"year":year,"season":season,"status":"failed","file_count":0,"error":e["error"],"attempts":e["attempts"]}))
+            Err((_,Json(e)))=>reports.push(json!({"year":year,"season":season,"status":"failed","file_count":0,"error":e["error"]}))
         }
     }
     reports.sort_by_key(|v| {
@@ -301,7 +298,6 @@ mod tests {
         let settings = Settings {
             download_dir: root.to_string_lossy().into(),
             merge_folders: true,
-            source_mode: default_source_mode(),
             download_concurrency: default_concurrency(),
             requests_per_second: default_rate(),
         };
@@ -342,7 +338,6 @@ mod tests {
         let settings = Settings {
             download_dir: "/tmp/cpaper".into(),
             merge_folders: false,
-            source_mode: default_source_mode(),
             download_concurrency: default_concurrency(),
             requests_per_second: default_rate(),
         };
@@ -411,7 +406,6 @@ mod tests {
         let first = Settings {
             download_dir: root.join("first").to_string_lossy().into(),
             merge_folders: false,
-            source_mode: default_source_mode(),
             download_concurrency: default_concurrency(),
             requests_per_second: default_rate(),
         };
@@ -424,7 +418,6 @@ mod tests {
         let second = Settings {
             download_dir: root.join("second").to_string_lossy().into(),
             merge_folders: true,
-            source_mode: "easypaper".into(),
             download_concurrency: 9,
             requests_per_second: 11,
         };
@@ -435,7 +428,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(loaded.save_directory, first.download_dir);
-        assert_eq!(loaded.source_mode, first.source_mode);
         assert_eq!(loaded.download_concurrency, first.download_concurrency);
         assert_eq!(loaded.requests_per_second, first.requests_per_second);
         assert!(freeze_file(&p, &second)

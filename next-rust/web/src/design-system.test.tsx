@@ -83,7 +83,6 @@ describe('1mDesign appearance integration', () => {
             ? {
                 download_dir: '/qa',
                 merge_folders: false,
-                source_mode: 'auto',
                 download_concurrency: 4,
                 requests_per_second: 5,
               }

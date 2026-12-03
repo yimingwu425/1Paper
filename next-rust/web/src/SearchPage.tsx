@@ -13,7 +13,6 @@ import {
 import { fileLabel } from './api';
 import { LocalLibrary } from './LocalLibrary';
 import { SubjectSearch } from './SubjectSearch';
-import { SourceAttempts } from './SourceAttempts';
 import { InfoTip } from './InfoTip';
 import type { PaperWorkspace } from './usePaperWorkspace';
 
@@ -29,7 +28,6 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
     changeFavorite,
     searchView,
     openLocalLibrary,
-    failedAttempts,
     invalidateInputs,
     search,
     loading,
@@ -89,7 +87,6 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
       </div>
       <LocalLibrary onOpen={openLocalLibrary} />
       <SubjectSearch
-        sourceMode={settings?.source_mode}
         loading={loading}
         compact={!!result || !!activeSubject}
         precise={precise && !showingLocal}
@@ -145,7 +142,6 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
           <PaperMatrix
             key={activeSubject.code}
             subject={activeSubject}
-            sourceMode={settings?.source_mode || 'auto'}
             onPreview={(file) => {
               setError('');
               setPreview(file);
@@ -155,7 +151,6 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
           />
         </div>
       )}
-      <SourceAttempts attempts={failedAttempts} mode={settings?.source_mode ?? 'auto'} />
       {loading && (
         <section className="empty" role="status">
           <RefreshCw className="spin" />
@@ -183,11 +178,11 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
               )}
             </div>
           </div>
-          <SourceAttempts
-            attempts={result.attempts}
-            mode={result.source_mode}
-            source={result.source}
-          />
+          {result.catalogue_warning && (
+            <p className="catalogue-note" role="status">
+              {result.catalogue_warning}
+            </p>
+          )}
           <div className="batch-bar">
             <InfoTip label="关于试卷选择">
               每组左侧勾选 QP / MS 整套；文件旁可单独选择。下载前会显示文件和保存位置供确认。
@@ -202,7 +197,7 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
             </button>
             {selected.length > 50 && <small>每批最多 50 个文件，请减少选择。</small>}
           </div>
-          {result.source === 'local' && (
+          {showingLocal && (
             <MergePrint
               filenames={Array.from(
                 new Set(

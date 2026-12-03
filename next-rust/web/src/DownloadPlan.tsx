@@ -1,20 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FolderOpen } from 'lucide-react';
-import { request, PaperFile, fileLabel, SourceAttempt } from './api';
-import { SourceAttempts } from './SourceAttempts';
+import { request, PaperFile, fileLabel, sourceName } from './api';
 export type Plan = {
   token: string;
   files: (PaperFile & { destination: string })[];
   queries: {
     year: number;
     season: string;
-    status: 'ok' | 'empty' | 'failed';
+    status: 'ok' | 'empty' | 'failed' | 'partial';
     file_count: number;
-    error?: string;
-    source?: string;
-    attempts?: SourceAttempt[];
+    error?: string | null;
   }[];
-  source_mode?: string;
   download_concurrency?: number;
   requests_per_second?: number;
   complete: boolean;
@@ -29,7 +25,7 @@ export function DownloadPlan({ plan, onStarted }: { plan: Plan; onStarted: () =>
     [uncertain, setUncertain] = useState(false);
   const lock = useRef(false),
     alive = useRef(true);
-  const failed = plan.queries.filter((q) => q.status === 'failed');
+  const failed = plan.queries.filter((q) => q.status === 'failed' || q.status === 'partial');
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -76,7 +72,7 @@ export function DownloadPlan({ plan, onStarted }: { plan: Plan; onStarted: () =>
       </p>{' '}
       {failed.length > 0 && (
         <div className="query-failures" role="alert">
-          <strong>{failed.length} 个年份 / 考季查询失败，当前清单不完整</strong>
+          <strong>{failed.length} 个年份 / 考季查询未完成，当前清单不完整</strong>
           {failed.map((q) => (
             <p key={q.year + q.season}>
               {q.year} · {q.season}：{q.error || '查询失败'}
@@ -104,17 +100,19 @@ export function DownloadPlan({ plan, onStarted }: { plan: Plan; onStarted: () =>
                 ? '失败'
                 : q.status === 'empty'
                   ? '未找到文件'
-                  : q.file_count + ' 份'}
+                  : q.file_count + ' 份' + (q.status === 'partial' ? '（部分结果）' : '')}
               {q.error ? ' · ' + q.error : ''}
             </p>
-            <SourceAttempts attempts={q.attempts} mode={plan.source_mode} source={q.source} />
           </div>
         ))}
       </details>
       <div className="plan-files">
         {plan.files.map((f) => (
           <div key={f.id}>
-            <span>{fileLabel(f.kind)}</span>
+            <span>
+              {fileLabel(f.kind)}
+              {f.source ? ` · ${sourceName(f.source)}` : ''}
+            </span>
             <strong>{f.filename}</strong>
             <small>{f.destination}</small>
           </div>

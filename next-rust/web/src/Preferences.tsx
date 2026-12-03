@@ -5,7 +5,7 @@ import { InfoTip } from './InfoTip';
 import { LegacyImport } from './LegacyData';
 import { SourceSettings } from './SourceSettings';
 import { Settings, saveSettings, chooseDirectory } from './settings';
-export type { Settings, SourceMode } from './settings';
+export type { Settings } from './settings';
 export { saveSettings } from './settings';
 export function SaveDirectory({
   settings,

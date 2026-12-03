@@ -71,8 +71,6 @@ pub(super) struct DownloadJob {
     pub(super) failed: usize,
     pub(super) cancelled: usize,
     pub(super) interrupted: usize,
-    #[serde(default = "default_source_mode")]
-    pub(super) source_mode: String,
     #[serde(default = "default_concurrency")]
     pub(super) download_concurrency: usize,
     #[serde(default = "default_rate")]
@@ -124,7 +122,10 @@ pub(super) async fn restore_queue(app: &App) -> Result<(), ErrApi> {
     let mut job: DownloadJob = read_control(&path).await?;
     validate_job(&job)?;
     for item in &mut job.items {
-        if ["queued", "waiting", "downloading"].contains(&item.status.as_str()) {
+        if retired_file(&item.file) && item.status != "completed" {
+            item.status = "failed".into();
+            item.error = Some("原题源已停用；请在 FrankCIE 或本地题库中重新选择".into());
+        } else if ["queued", "waiting", "downloading"].contains(&item.status.as_str()) {
             item.status = "interrupted".into();
             item.error = Some("上次运行中断，请核对后重试；未自动续传".into())
         }
@@ -208,12 +209,15 @@ pub(super) async fn jobs_stream(State(app): State<App>) -> impl IntoResponse {
 fn trusted_file(file: &PreviewFile) -> bool {
     validate_paper(&file.paper())
 }
+// A removed provider may appear only as historical queue metadata. It never
+// passes trusted_file(), so it cannot enter a fresh job or be retried.
+fn retired_file(file: &PreviewFile) -> bool {
+    !matches!(file.source.as_str(), FRANKCIE | "local")
+        && file.id == format!("{}~{}", file.source, file.filename)
+        && parse(&file.filename).is_some_and(|(_, _, kind, _)| kind == file.kind)
+}
 fn validate_job(job: &DownloadJob) -> Result<(), ErrApi> {
-    validate_limits(
-        &job.source_mode,
-        job.download_concurrency,
-        job.requests_per_second,
-    )?;
+    validate_limits(job.download_concurrency, job.requests_per_second)?;
     if job.id.len() != 64
         || !job.id.bytes().all(|b| b.is_ascii_hexdigit())
         || job.id != job.preview_token
@@ -223,7 +227,7 @@ fn validate_job(job: &DownloadJob) -> Result<(), ErrApi> {
         return Err(bad("持久队列标识或目录无效"));
     }
     for item in &job.items {
-        if !trusted_file(&item.file)
+        if !(trusted_file(&item.file) || retired_file(&item.file))
             || item.id != item.file.id
             || item.filename != item.file.filename
             || item.destination != item.file.destination
@@ -270,11 +274,7 @@ pub(super) async fn jobs_start(
             "部分年份考季查询失败；请明确确认仅下载已成功组合",
         ));
     }
-    validate_limits(
-        &preview.source_mode,
-        preview.download_concurrency,
-        preview.requests_per_second,
-    )?;
+    validate_limits(preview.download_concurrency, preview.requests_per_second)?;
     if preview.files.iter().any(|f| !trusted_file(f)) {
         return Err(bad("清单含未授权来源或文件标识"));
     }
@@ -325,7 +325,6 @@ pub(super) async fn jobs_start(
         failed: 0,
         cancelled: 0,
         interrupted: 0,
-        source_mode: preview.source_mode,
         download_concurrency: preview.download_concurrency,
         requests_per_second: preview.requests_per_second,
         cooldown_until_ms: queue
@@ -394,7 +393,9 @@ pub(super) async fn jobs_retry(
     let mut candidate = job.clone();
     let mut count = 0;
     for item in &mut candidate.items {
-        if ["failed", "interrupted", "cancelled"].contains(&item.status.as_str()) {
+        if matches!(item.file.source.as_str(), FRANKCIE | "local")
+            && ["failed", "interrupted", "cancelled"].contains(&item.status.as_str())
+        {
             item.status = "queued".into();
             item.downloaded_bytes = 0;
             item.total_bytes = None;

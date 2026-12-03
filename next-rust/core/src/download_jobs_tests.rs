@@ -116,7 +116,6 @@ async fn set_job(app: &App, items: Vec<JobItem>) -> (String, Arc<CancelFlag>) {
         failed: 0,
         cancelled: 0,
         interrupted: 0,
-        source_mode: default_source_mode(),
         download_concurrency: 1,
         requests_per_second: default_rate(),
         cooldown_until_ms: None,
@@ -637,7 +636,6 @@ async fn restored_waiting_job_retains_frozen_limits_and_never_autoruns() {
         let job = q.job.as_mut().unwrap();
         job.download_concurrency = 7;
         job.requests_per_second = 3;
-        job.source_mode = "frankcie".into();
         job.cooldown_until_ms = Some(epoch_ms() + 30_000);
         persist(&app, job).await.unwrap();
     }
@@ -647,7 +645,6 @@ async fn restored_waiting_job_retains_frozen_limits_and_never_autoruns() {
     assert_eq!(job.items[0].status, "interrupted");
     assert_eq!(job.download_concurrency, 7);
     assert_eq!(job.requests_per_second, 3);
-    assert_eq!(job.source_mode, "frankcie");
     assert!(job.cooldown_until_ms.is_some());
     tokio::time::sleep(std::time::Duration::from_millis(30)).await;
     assert_eq!(good.load(Ordering::SeqCst), 0);
@@ -656,7 +653,7 @@ async fn restored_waiting_job_retains_frozen_limits_and_never_autoruns() {
 }
 
 #[tokio::test]
-async fn identical_bytes_preserve_and_reuse_only_verified_source_provenance() {
+async fn frankcie_download_record_reuses_only_verified_origin() {
     let (app, _, _, _, server) = fixture().await;
     let first = item(
         &app,
@@ -666,30 +663,53 @@ async fn identical_bytes_preserve_and_reuse_only_verified_source_provenance() {
     tokio::fs::create_dir_all(app.root.join("output"))
         .await
         .unwrap();
-    let mut second = first.file.paper();
-    second.source = "papacambridge".into();
-    second.id = paper_id(&second.source, &second.filename);
-    second.source_url = format!(
-        "https://pastpapers.papacambridge.com/directories/CAIE/CAIE-pastpapers/upload/{}",
-        second.filename
-    );
+    let paper = first.file.paper();
     let path = std::path::Path::new(&first.destination);
-    let bytes = b"%PDF-1.7\nshared\n%%EOF";
-    commit_pdf(&app, &first.file.paper(), bytes, path)
+    let bytes = b"%PDF-1.7
+shared
+%%EOF";
+    commit_pdf(&app, &paper, bytes, path).await.unwrap();
+    assert!(cached_saved(&app, &paper).await.unwrap().is_some());
+    let record: Value = read_control(&app.root.join(format!("{}.download.json", paper.filename)))
         .await
         .unwrap();
-    assert!(cached_saved(&app, &second).await.unwrap().is_none());
-    commit_pdf(&app, &second, bytes, path).await.unwrap();
-    assert!(cached_saved(&app, &first.file.paper())
-        .await
-        .unwrap()
-        .is_some());
-    assert!(cached_saved(&app, &second).await.unwrap().is_some());
-    let record: Value = read_control(&app.root.join(format!("{}.download.json", second.filename)))
-        .await
-        .unwrap();
-    assert_eq!(record["source"], "papacambridge");
-    assert_eq!(record["verified_sources"].as_array().unwrap().len(), 2);
+    assert_eq!(record["source"], "frankcie");
+    assert_eq!(record["source_url"], paper.source_url);
+    assert!(record["verified_sources"].is_null());
+    let mut foreign = paper;
+    foreign.source_url = "https://untrusted.example/9709_s23_qp_12.pdf".into();
+    assert!(cached_saved(&app, &foreign).await.unwrap().is_none());
+    server.abort();
+    tokio::fs::remove_dir_all(app.root).await.unwrap();
+}
+
+#[tokio::test]
+async fn obsolete_provider_queue_items_stay_visible_but_cannot_be_retried() {
+    let (app, _, good, _, server) = fixture().await;
+    let mut entry = item(
+        &app,
+        "9709_s23_qp_12.pdf",
+        "https://retired.example/paper.pdf".into(),
+    );
+    entry.file.source = "retired".into();
+    entry.file.id = format!("retired~{}", entry.filename);
+    entry.id.clone_from(&entry.file.id);
+    set_job(&app, vec![entry]).await;
+    {
+        let q = app.queue.lock().await;
+        persist(&app, q.job.as_ref().unwrap()).await.unwrap();
+    }
+    restore_queue(&app).await.unwrap();
+    let job = app.queue.lock().await.job.clone().unwrap();
+    assert_eq!(job.failed, 1);
+    assert_eq!(job.items[0].file.source, "retired");
+    assert_eq!(job.items[0].status, "failed");
+    assert!(
+        jobs_retry(State(app.clone()), HeaderMap::new(), Path(job.id))
+            .await
+            .is_err()
+    );
+    assert_eq!(good.load(Ordering::SeqCst), 0);
     server.abort();
     tokio::fs::remove_dir_all(app.root).await.unwrap();
 }
@@ -712,7 +732,7 @@ async fn replacement_job_inherits_unexpired_cooldown_and_cancel_wakes_gate() {
         job.cooldown_until_ms = Some(until);
     }
     let token = "c".repeat(64);
-    let plan = json!({"token":token,"files":[entry.file],"queries":[],"complete":true,"count":1,"save_directory":app.root.join("output").to_string_lossy(),"merge_folders":true,"source_mode":"frankcie","download_concurrency":2,"requests_per_second":3});
+    let plan = json!({"token":token,"files":[entry.file],"queries":[],"complete":true,"count":1,"save_directory":app.root.join("output").to_string_lossy(),"merge_folders":true,"download_concurrency":2,"requests_per_second":3});
     atomic_new(
         &preview_path(&app, &token).unwrap(),
         &serde_json::to_vec(&plan).unwrap(),

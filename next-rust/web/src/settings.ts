@@ -1,9 +1,7 @@
 import { request } from './api';
-export type SourceMode = 'auto' | 'frankcie' | 'easypaper' | 'pastpapers' | 'papacambridge';
 export type Settings = {
   download_dir: string;
   merge_folders: boolean;
-  source_mode?: SourceMode;
   download_concurrency?: number;
   requests_per_second?: number;
 };
@@ -48,18 +46,6 @@ export function chooseDirectory(publish?: (result: DirectoryChoice) => void) {
   );
 }
 
-// The UI no longer exposes provider choice. Normalize legacy manual preferences
-// before mounting query pages; frozen/downloaded jobs retain their provenance.
-export function initializeSettings(publish?: (settings: Settings) => void) {
-  return serializeSettings(async () => {
-    const current = await request<Settings>('/api/settings');
-    if (current.source_mode && current.source_mode !== 'auto') {
-      return request<Settings>('/api/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...current, source_mode: 'auto' }),
-      });
-    }
-    return current;
-  }, publish);
+export function initializeSettings() {
+  return serializeSettings(() => request<Settings>('/api/settings'));
 }

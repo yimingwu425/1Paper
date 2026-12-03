@@ -222,8 +222,7 @@ button {
   color: var(--nav-accent);
 }
 .workspace,
-.results,
-.search-workspace > .source-provenance {
+.results {
   max-inline-size: var(--workspace-width);
   margin-inline: auto;
 }
@@ -302,14 +301,6 @@ button {
   box-shadow: var(--shadow);
   font-size: 13px;
   font-weight: 400;
-}
-.source-provenance {
-  padding-block: var(--s2);
-  color: var(--muted);
-  font-size: 13px;
-}
-.source-provenance li {
-  overflow-wrap: anywhere;
 }
 @keyframes spin {
   to {

@@ -3,15 +3,10 @@ use super::*;
 pub(super) struct Settings {
     pub(super) download_dir: String,
     pub(super) merge_folders: bool,
-    #[serde(default = "default_source_mode")]
-    pub(super) source_mode: String,
     #[serde(default = "default_concurrency")]
     pub(super) download_concurrency: usize,
     #[serde(default = "default_rate")]
     pub(super) requests_per_second: u32,
-}
-pub(super) fn default_source_mode() -> String {
-    "auto".into()
 }
 pub(super) fn default_concurrency() -> usize {
     4
@@ -19,19 +14,9 @@ pub(super) fn default_concurrency() -> usize {
 pub(super) fn default_rate() -> u32 {
     5
 }
-pub(super) fn validate_limits(source: &str, concurrency: usize, rate: u32) -> Result<(), ErrApi> {
-    if ![
-        "auto",
-        "frankcie",
-        "easypaper",
-        "pastpapers",
-        "papacambridge",
-    ]
-    .contains(&source)
-        || !(1..=16).contains(&concurrency)
-        || !(1..=20).contains(&rate)
-    {
-        return Err(bad("来源无效，下载并发须为1–16，请求速率须为1–20每秒"));
+pub(super) fn validate_limits(concurrency: usize, rate: u32) -> Result<(), ErrApi> {
+    if !(1..=16).contains(&concurrency) || !(1..=20).contains(&rate) {
+        return Err(bad("下载并发须为1–16，请求速率须为1–20每秒"));
     }
     Ok(())
 }
@@ -53,7 +38,6 @@ pub(super) async fn read_settings(app: &App) -> Result<Settings, ErrApi> {
                 .to_string_lossy()
                 .into(),
             merge_folders: false,
-            source_mode: default_source_mode(),
             download_concurrency: default_concurrency(),
             requests_per_second: default_rate(),
         });
@@ -103,11 +87,7 @@ pub(super) async fn settings_put(
     Json(mut value): Json<Settings>,
 ) -> Result<Json<Settings>, ErrApi> {
     check_origin(&h)?;
-    validate_limits(
-        &value.source_mode,
-        value.download_concurrency,
-        value.requests_per_second,
-    )?;
+    validate_limits(value.download_concurrency, value.requests_per_second)?;
     let path = PathBuf::from(&value.download_dir);
     if !path.is_absolute() {
         return Err(bad("保存目录须为绝对路径"));
@@ -284,22 +264,26 @@ mod settings_tests {
         let old: Settings =
             serde_json::from_value(json!({"download_dir":"/tmp/papers","merge_folders":false}))
                 .unwrap();
-        assert_eq!(old.source_mode, "auto");
         assert_eq!(old.download_concurrency, 4);
         assert_eq!(old.requests_per_second, 5);
-        for mode in [
-            "auto",
-            "frankcie",
-            "easypaper",
-            "pastpapers",
-            "papacambridge",
-        ] {
-            assert!(validate_limits(mode, 1, 1).is_ok());
-            assert!(validate_limits(mode, 16, 20).is_ok());
-        }
+        assert!(validate_limits(1, 1).is_ok());
+        assert!(validate_limits(16, 20).is_ok());
         for (c, r) in [(0, 5), (17, 5), (4, 0), (4, 21)] {
-            assert!(validate_limits("auto", c, r).is_err());
+            assert!(validate_limits(c, r).is_err());
         }
-        assert!(validate_limits("unknown", 4, 5).is_err());
+        let settings: Settings = serde_json::from_value(json!({
+            "download_dir":"/tmp/papers","merge_folders":true,
+            "source_mode":"retired","paper_source":{"unknown":true},
+            "download_concurrency":3,"requests_per_second":7
+        }))
+        .unwrap();
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(
+            saved,
+            json!({
+                "download_dir":"/tmp/papers","merge_folders":true,
+                "download_concurrency":3,"requests_per_second":7
+            })
+        );
     }
 }

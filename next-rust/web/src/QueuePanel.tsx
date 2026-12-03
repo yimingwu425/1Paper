@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Square, RotateCcw } from 'lucide-react';
-import { request } from './api';
-import { sourceName } from './SourceSettings';
+import { request, sourceName } from './api';
 type Item = {
   id: string;
   filename: string;
@@ -23,7 +22,6 @@ type Job = {
   cancelled: number;
   interrupted?: number;
   total: number;
-  source_mode?: string;
   download_concurrency?: number;
   requests_per_second?: number;
   cooldown_until_ms?: number | null;
@@ -205,9 +203,13 @@ export function QueuePanel({
                   {action === 'cancel' ? '正在请求取消…' : '取消下载'}
                 </button>
               ) : (
-                job.items.some((i) =>
-                  ['failed', 'cancelled', 'interrupted'].includes(i.status),
-                ) && (
+                job.items.some((i) => {
+                  const source = i.file?.source || i.source;
+                  return (
+                    (!source || source === 'frankcie' || source === 'local') &&
+                    ['failed', 'cancelled', 'interrupted'].includes(i.status)
+                  );
+                }) && (
                   <button
                     className="secondary"
                     disabled={!!action}

@@ -1,17 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Settings, saveSettings } from './settings';
 import { InfoTip } from './InfoTip';
-// Kept only for provenance/error details, not a user-selectable source switch.
-export const sourceName = (source: string) =>
-  ({
-    auto: '自动',
-    merged: '多个题源',
-    local: '本地题库',
-    frankcie: 'FrankCIE',
-    easypaper: 'EasyPaper',
-    pastpapers: 'PastPapers',
-    papacambridge: 'PapaCambridge',
-  })[source] || source;
 export function SourceSettings({
   settings,
   onSaved,
@@ -59,7 +48,6 @@ export function SourceSettings({
     try {
       await saveSettings(
         {
-          source_mode: 'auto',
           download_concurrency: Number(concurrency),
           requests_per_second: Number(rate),
         },
