@@ -1,0 +1,166 @@
+/* Downloads, audited plans, batch inputs and settings. */
+.workspace {
+  display: grid;
+  gap: var(--s4);
+  align-items: start;
+}
+:where(.workspace > h1, .workspace > .page-heading) {
+  margin-block-end: 0;
+}
+.settings-appearance:not([hidden]) {
+  display: flex;
+  justify-content: flex-end;
+  max-inline-size: var(--workspace-width);
+  margin: 0 auto var(--s4);
+}
+.im-theme-control {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+:where(.save-directory, .source-settings, .batch-form, .directory-advanced) {
+  display: grid;
+  align-items: start;
+  gap: var(--s3);
+}
+:where(.save-directory, .source-settings, .batch-form) p {
+  margin-block-end: 0;
+}
+.field-heading,
+.directory-actions,
+.directory-input,
+.year-range,
+.queue-overview,
+.queue-actions,
+.option-group,
+.transfer-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.field-heading {
+  margin-block-end: var(--s2);
+}
+.field-heading :is(h2, h3) {
+  margin: 0;
+}
+.directory-input input {
+  flex: 1 0 min(100%, 20rem);
+}
+.directory-advanced {
+  padding: var(--s2);
+}
+.option-group,
+.transfer-settings {
+  align-items: end;
+}
+.transfer-settings > label,
+.year-range > label,
+.wide-label {
+  display: grid;
+  gap: var(--s1);
+}
+:where(.batch-form, .source-settings, .save-directory) input {
+  max-inline-size: 100%;
+}
+.workspace .source-settings {
+  min-inline-size: 0;
+}
+.chosen-subject {
+  color: var(--accent);
+}
+.record,
+.favorite-row,
+.queue-items article,
+.plan-files > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding-block: var(--s3);
+  border-block-end: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.favorite-open {
+  flex: 1;
+  justify-content: flex-start;
+  text-align: start;
+}
+.favorite-row,
+.record {
+  padding-inline: var(--s2);
+}
+.queue-panel {
+  min-inline-size: 0;
+}
+.queue-overview {
+  justify-content: space-between;
+  align-items: start;
+}
+.queue-panel progress {
+  inline-size: 100%;
+}
+.queue-items article p,
+.queue-items small {
+  display: block;
+  margin: 0;
+  color: var(--muted);
+}
+.queue-wait,
+.legacy-warning {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--pd-radius-input);
+  background: var(--accent-fill);
+  color: var(--accent);
+}
+.legacy-section,
+.legacy-history-section,
+.legacy-preview {
+  overflow-wrap: anywhere;
+}
+.legacy-history-section > summary {
+  margin-block-end: var(--s2);
+}
+.legacy-history {
+  padding-inline-start: var(--s6);
+}
+.download-plan {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--s3);
+}
+.download-plan .section-heading,
+.download-plan p {
+  margin: 0;
+}
+.download-plan > button {
+  justify-self: start;
+}
+.plan-path {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  overflow-wrap: anywhere;
+}
+.plan-files {
+  max-block-size: 35dvh;
+  overflow: auto;
+}
+.plan-files small {
+  inline-size: 100%;
+  color: var(--muted);
+}
+.query-summary,
+.query-failures {
+  padding: var(--s2) var(--s3);
+}
+@media (min-width: 1060px) {
+  :is(.settings-page, .batch-page) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :is(.settings-page, .batch-page) > :not(.save-directory, .source-settings, .batch-form) {
+    grid-column: 1 / -1;
+  }
+}

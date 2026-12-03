@@ -25,10 +25,26 @@ impl CancelFlag {
         self.flag.load(Ordering::SeqCst)
     }
 }
-#[derive(Default)]
 pub(super) struct QueueRuntime {
     pub(super) job: Option<DownloadJob>,
     cancel: Arc<CancelFlag>,
+    changed: tokio::sync::watch::Sender<u64>,
+}
+impl Default for QueueRuntime {
+    fn default() -> Self {
+        let (changed, _) = tokio::sync::watch::channel(0);
+        Self {
+            job: None,
+            cancel: Arc::new(CancelFlag::default()),
+            changed,
+        }
+    }
+}
+struct ChangeSignal(tokio::sync::watch::Sender<u64>);
+impl Drop for ChangeSignal {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n = n.wrapping_add(1));
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct JobItem {
@@ -133,6 +149,62 @@ pub(super) async fn restore_queue(app: &App) -> Result<(), ErrApi> {
 pub(super) async fn jobs_get(State(app): State<App>) -> Json<Value> {
     Json(json!({"job":app.queue.lock().await.job}))
 }
+fn delta(old: &Value, new: &Value) -> Option<Value> {
+    let (Some(a), Some(b)) = (old.as_object(), new.as_object()) else {
+        return None;
+    };
+    if a["id"] != b["id"] {
+        return None;
+    }
+    let (a_items, b_items) = (a["items"].as_array()?, b["items"].as_array()?);
+    if a_items.len() != b_items.len() {
+        return None;
+    }
+    let changed = b
+        .iter()
+        .filter(|(k, v)| *k != "items" && a.get(*k) != Some(*v))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect::<serde_json::Map<_, _>>();
+    let items = a_items
+        .iter()
+        .zip(b_items)
+        .enumerate()
+        .filter_map(|(index, (a, b))| (a != b).then(|| json!({"index":index,"item":b})))
+        .collect::<Vec<_>>();
+    Some(json!({"id":new["id"],"fields":changed,"items":items}))
+}
+pub(super) async fn jobs_stream(State(app): State<App>) -> impl IntoResponse {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    let changed = app.queue.lock().await.changed.subscribe();
+    let body = futures_util::stream::unfold(
+        (app, changed, None::<Value>),
+        |(app, mut changed, previous)| async move {
+            loop {
+                if previous.is_some() {
+                    changed.changed().await.ok()?;
+                    // Coalesce chunks from high-speed downloads into one small incremental update.
+                    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                    changed.borrow_and_update();
+                }
+                let current = json!(app.queue.lock().await.job);
+                if previous.as_ref() == Some(&current) {
+                    continue;
+                }
+                let data =
+                    if let Some(patch) = previous.as_ref().and_then(|old| delta(old, &current)) {
+                        Event::default().event("patch").data(patch.to_string())
+                    } else {
+                        Event::default().data(json!({"job":current}).to_string())
+                    };
+                return Some((
+                    Ok::<Event, std::convert::Infallible>(data),
+                    (app, changed, Some(current)),
+                ));
+            }
+        },
+    );
+    Sse::new(body).keep_alive(KeepAlive::default())
+}
 fn trusted_file(file: &PreviewFile) -> bool {
     validate_paper(&file.paper())
 }
@@ -170,6 +242,7 @@ pub(super) async fn jobs_start(
     check_origin(&h)?;
     preview_path(&app, &req.preview_token)?;
     let mut queue = app.queue.lock().await;
+    let _changed = ChangeSignal(queue.changed.clone());
     let archive = app
         .root
         .join("queue-history")
@@ -269,6 +342,7 @@ pub(super) async fn jobs_start(
     let cancel = queue.cancel.clone();
     let id = job.id.clone();
     drop(queue);
+    drop(_changed);
     tokio::spawn(run_job(app, id, cancel));
     Ok(Json(json!({"job":job})))
 }
@@ -279,6 +353,7 @@ pub(super) async fn jobs_cancel(
 ) -> Result<Json<Value>, ErrApi> {
     check_origin(&h)?;
     let mut queue = app.queue.lock().await;
+    let _changed = ChangeSignal(queue.changed.clone());
     if queue.job.as_ref().map(|j| j.id.as_str()) != Some(&id) {
         return Err(err(StatusCode::NOT_FOUND, "队列不存在"));
     }
@@ -305,6 +380,7 @@ pub(super) async fn jobs_retry(
 ) -> Result<Json<Value>, ErrApi> {
     check_origin(&h)?;
     let mut queue = app.queue.lock().await;
+    let _changed = ChangeSignal(queue.changed.clone());
     let job = queue
         .job
         .as_mut()
@@ -337,6 +413,7 @@ pub(super) async fn jobs_retry(
     queue.cancel = Arc::new(CancelFlag::default());
     let cancel = queue.cancel.clone();
     drop(queue);
+    drop(_changed);
     tokio::spawn(run_job(app, id, cancel));
     Ok(Json(json!({"job":result})))
 }
@@ -408,6 +485,7 @@ impl RequestGate {
             };
             {
                 let mut queue = app.queue.lock().await;
+                let _changed = ChangeSignal(queue.changed.clone());
                 let Some(job) = queue
                     .job
                     .as_mut()
@@ -451,6 +529,7 @@ impl RequestGate {
             state.cooldown = state.cooldown.max(tokio::time::Instant::now() + delay);
         }
         let mut queue = app.queue.lock().await;
+        let _changed = ChangeSignal(queue.changed.clone());
         if let Some(job) = queue
             .job
             .as_mut()
@@ -475,6 +554,9 @@ async fn stream_pdf(
 ) -> Result<Vec<u8>, ErrApi> {
     if cancel.is_cancelled() {
         return Err(bad("cancelled"));
+    }
+    if p.source == "local" {
+        return local_library::read_pdf(app, p).await;
     }
     gate.acquire(app, id, index, cancel).await?;
     let response = tokio::select! {_=cancel.cancelled()=>return Err(bad("cancelled")),r=app.client.get(download_url(p)?).send()=>r.map_err(|_| upstream("下载请求失败；未自动重试"))?};
@@ -517,6 +599,7 @@ async fn stream_pdf(
         }
         bytes.extend_from_slice(&chunk);
         let mut queue = app.queue.lock().await;
+        let _changed = ChangeSignal(queue.changed.clone());
         if let Some(job) = queue.job.as_mut().filter(|j| j.id == id) {
             if !cancel.is_cancelled() {
                 job.items[index].downloaded_bytes = bytes.len() as u64;
@@ -593,6 +676,7 @@ async fn run_job(app: App, id: String, cancel: Arc<CancelFlag>) {
         .collect::<Vec<_>>()
         .await;
     let mut queue = app.queue.lock().await;
+    let _changed = ChangeSignal(queue.changed.clone());
     if cancel.is_cancelled() {
         return;
     }
@@ -624,6 +708,7 @@ async fn run_item(
 ) {
     let file = {
         let mut queue = app.queue.lock().await;
+        let _changed = ChangeSignal(queue.changed.clone());
         if cancel.is_cancelled() {
             return;
         }
@@ -667,6 +752,7 @@ async fn run_item(
     };
     if let Some(size) = verified {
         let mut queue = app.queue.lock().await;
+        let _changed = ChangeSignal(queue.changed.clone());
         if cancel.is_cancelled() {
             return;
         }
@@ -691,6 +777,7 @@ async fn run_item(
     let result = stream_pdf(&app, &id, index, &file.paper(), &cancel, &gate).await;
     // Cancellation and the final commit share this mutex. Acknowledged cancel cannot be followed by a commit.
     let mut queue = app.queue.lock().await;
+    let _changed = ChangeSignal(queue.changed.clone());
     if cancel.is_cancelled() {
         return;
     }
@@ -741,3 +828,15 @@ async fn run_item(
 #[cfg(test)]
 #[path = "download_jobs_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn stream_delta_contains_only_changed_job_fields_and_items() {
+    let old = json!({"id":"one","status":"running","items":[{"id":"qp","bytes":1},{"id":"ms","bytes":1}],"total":2});
+    let new = json!({"id":"one","status":"running","items":[{"id":"qp","bytes":7},{"id":"ms","bytes":1}],"total":2});
+    assert_eq!(
+        delta(&old, &new).unwrap(),
+        json!({"id":"one","fields":{},"items":[{"index":0,"item":{"id":"qp","bytes":7}}]})
+    );
+    assert!(delta(&old, &json!({"id":"two","items":[]})).is_none());
+}

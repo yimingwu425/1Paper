@@ -1,3 +1,6 @@
+mod local_library;
+mod merge_print;
+mod paper_preview;
 mod provider_easypaper;
 mod provider_html;
 mod providers;
@@ -12,10 +15,7 @@ mod batch_preview;
 use batch_preview::*;
 mod catalog;
 use catalog::*;
-mod study_batch;
-use study_batch::*;
 mod storage;
-mod study;
 use axum::{
     extract::{Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
@@ -31,10 +31,9 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 use storage::*;
-use study::*;
 use tokio::sync::Mutex;
 type ErrApi = (StatusCode, Json<Value>);
 fn err(status: StatusCode, s: impl ToString) -> ErrApi {
@@ -78,8 +77,11 @@ struct Search {
     season: String,
 }
 fn parse(name: &str) -> Option<(String, String, String, String)> {
-    let re = regex::Regex::new(r"^(\d{4})_([mws]\d{2})_(qp|ms|ci|gt|er|ir|in|sr)(?:_(\d+))?\.pdf$")
-        .unwrap();
+    static FILENAME: OnceLock<regex::Regex> = OnceLock::new();
+    let re = FILENAME.get_or_init(|| {
+        regex::Regex::new(r"^(\d{4})_([mws]\d{2})_(qp|ms|ci|gt|er|ir|in|sr)(?:_(\d+))?\.pdf$")
+            .expect("valid CAIE filename pattern")
+    });
     let c = re.captures(name)?;
     Some((
         c[1].into(),
@@ -127,7 +129,7 @@ fn query_parts(q: &Search) -> Result<(&'static str, char), ErrApi> {
 }
 async fn health() -> Json<Value> {
     Json(
-        json!({"status":"ok","version":"0.1.0","sources":["frankcie","easypaper","pastpapers","papacambridge"],"study_connection":"manual-port-required"}),
+        json!({"status":"ok","version":"0.1.0","sources":["frankcie","easypaper","pastpapers","papacambridge"]}),
     )
 }
 async fn search(State(app): State<App>, Query(q): Query<Search>) -> Result<Json<Value>, ErrApi> {
@@ -146,6 +148,16 @@ async fn lookup(app: &App, id: &str) -> Result<Paper, ErrApi> {
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "请先搜索此文件"))
 }
 async fn pdf(app: &App, p: &Paper) -> Result<Vec<u8>, ErrApi> {
+    if p.source == "local" {
+        return local_library::read_pdf(app, p).await;
+    }
+    if let Some(saved) = cached_saved(app, p).await? {
+        let path = saved["path"].as_str().ok_or_else(|| bad("缓存路径缺失"))?;
+        let bytes = tokio::fs::read(path).await.map_err(upstream)?;
+        if format!("{:x}", Sha256::digest(&bytes)) == saved["sha256"].as_str().unwrap_or("") {
+            return Ok(bytes);
+        }
+    }
     let response = app
         .client
         .get(download_url(p)?)
@@ -274,6 +286,7 @@ async fn main() {
         .route("/api/legacy/import", post(legacy_import))
         .route("/api/legacy/history", get(legacy_history))
         .route("/api/jobs", get(jobs_get).post(jobs_start))
+        .route("/api/jobs/stream", get(jobs_stream))
         .route("/api/jobs/{id}/cancel", post(jobs_cancel))
         .route("/api/jobs/{id}/retry", post(jobs_retry))
         .route("/api/settings", get(settings_get).put(settings_put))
@@ -288,17 +301,23 @@ async fn main() {
         .route("/api/batch/selection", post(selection_preview))
         .route("/api/catalog/subjects", get(subjects))
         .route("/api/catalog/availability", get(availability))
+        .route("/api/catalog/matrix", get(matrix))
         .route("/api/downloads", get(downloads))
-        .route("/api/study/status", get(study_status))
-        .route("/api/study/import-batch", post(study_import_batch))
-        .route("/api/study/receipts", get(receipts))
-        .route("/api/study/receipts/{id}/status", get(receipt_status))
-        .route("/api/study/import/{id}", post(study_import))
+        .route("/api/exports/merge", post(merge_print::merge))
         .route("/api/download-batch", post(batch))
+        .route("/api/library/local", get(local_library::library))
+        .route(
+            "/api/library/local/{name}",
+            post(local_library::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024)),
+        )
         .route("/api/search", get(search))
         .route("/api/preview/{id}", get(preview))
+        .route(
+            "/api/preview/{id}/companions",
+            get(paper_preview::companions),
+        )
         .route("/api/download/{id}", post(download))
-        .route("/api/handoff/{id}", post(handoff))
         .with_state(app)
         .fallback_service(tower_http::services::ServeDir::new(web))
         .layer(middleware::from_fn(local_only));
@@ -311,6 +330,3 @@ async fn main() {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod study_batch_tests;

@@ -1,5 +1,5 @@
 use super::*;
-#[derive(Serialize, Debug, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, Debug, PartialEq, Eq)]
 pub(super) struct Subject {
     pub(super) code: String,
     pub(super) name: String,
@@ -69,11 +69,47 @@ async fn catalog_source(app: &App, source: &str) -> Result<Vec<Subject>, ErrApi>
 }
 pub(super) async fn subjects(State(app): State<App>) -> Result<Json<Value>, ErrApi> {
     let mode = read_settings(&app).await?.source_mode;
-    let (source, subjects, attempts) = select_source(&mode, |source| {
+    let local = if mode == "auto" {
+        local_library::list(&app).await?
+    } else {
+        vec![]
+    };
+    let remote = directory(&app, &mode, "subjects", |source| {
         let app = &app;
         async move { catalog_source(app, &source).await }
     })
-    .await?;
+    .await;
+    let (mut source, subjects, mut attempts) = match remote {
+        Ok(v) => v,
+        Err((_, Json(e))) if !local.is_empty() => (
+            "none".into(),
+            vec![],
+            e["attempts"].as_array().cloned().unwrap_or_default(),
+        ),
+        Err(e) => return Err(e),
+    };
+    if !local.is_empty() {
+        source = if subjects.is_empty() {
+            "local"
+        } else {
+            "merged"
+        }
+        .into();
+        attempts.push(json!({"source":"local","status":"ok","file_count":local.len()}));
+    }
+    let mut unique = BTreeMap::new();
+    for item in subjects {
+        unique.entry(item.code.clone()).or_insert(item);
+    }
+    for p in local {
+        if let Some((code, _, _, _)) = parse(&p.filename) {
+            unique.entry(code.clone()).or_insert_with(|| Subject {
+                name: format!("科目 {code}"),
+                code,
+            });
+        }
+    }
+    let subjects: Vec<_> = unique.into_values().collect();
     Ok(Json(
         json!({"source":source,"source_mode":mode,"attempts":attempts,"subjects":subjects,"basis":"source-listing"}),
     ))
@@ -96,18 +132,24 @@ pub(super) async fn availability(
     let mut seasons = vec![];
     let mut latest = None;
     let mut complete = true;
-    for season in ["Mar", "Jun", "Nov"] {
-        match search_with_mode(
-            &app,
+    let app_ref = &app;
+    let mode_ref = &mode;
+    let q_ref = &q;
+    let tasks = ["Mar", "Jun", "Nov"].into_iter().map(|season| async move {
+        let result = search_with_mode(
+            app_ref,
             &Search {
-                subject: q.subject.clone(),
-                year: q.year,
+                subject: q_ref.subject.clone(),
+                year: q_ref.year,
                 season: season.into(),
             },
-            &mode,
+            mode_ref,
         )
-        .await
-        {
+        .await;
+        (season, result)
+    });
+    for (season, result) in futures_util::future::join_all(tasks).await {
+        match result {
             Ok(Json(v)) => {
                 let count: usize = v["groups"]
                     .as_array()
@@ -128,5 +170,51 @@ pub(super) async fn availability(
     }
     Ok(Json(
         json!({"source":mode,"source_mode":mode,"subject":q.subject,"year":q.year,"complete":complete,"seasons":seasons,"latest_available_season":latest,"coverage":"requested-year-only","basis":"source-listing; individual PDFs not verified"}),
+    ))
+}
+
+#[derive(Deserialize)]
+pub(super) struct Matrix {
+    subject: String,
+    years: String,
+}
+pub(super) async fn matrix(
+    State(app): State<App>,
+    Query(q): Query<Matrix>,
+) -> Result<Json<Value>, ErrApi> {
+    let (from, to) = q
+        .years
+        .split_once("..")
+        .and_then(|(from, to)| Some((from.parse::<u16>().ok()?, to.parse::<u16>().ok()?)))
+        .filter(|(from, to)| *from >= 2000 && *to <= 2099 && from <= to && to - from < 8)
+        .ok_or_else(|| bad("years 应为 YYYY..YYYY，最多 8 年"))?;
+    query_parts(&Search {
+        subject: q.subject.clone(),
+        year: from,
+        season: "Jun".into(),
+    })?;
+    let mode = read_settings(&app).await?.source_mode;
+    let fragments = (from..=to)
+        .rev()
+        .flat_map(|year| (0..3).map(move |index| (year, index)));
+    let rows = futures_util::stream::iter(fragments)
+        .map(|(year, index)| {
+            let app = app.clone();
+            let query = Search { subject: q.subject.clone(), year, season: ["Nov", "Jun", "Mar"][index].into() };
+            let mode = mode.clone();
+            async move {
+                let row = match search_with_mode(&app, &query, &mode).await {
+                    Ok(Json(v)) => json!({"year":year,"season":query.season,"status":if v["groups"].as_array().is_some_and(|a|!a.is_empty()){"available"}else{"empty"},"groups":v["groups"]}),
+                    Err((_,Json(v))) => json!({"year":year,"season":query.season,"status":"unknown","error":v["error"],"groups":[]}),
+                };
+                ((to-year,index),row)
+            }
+        })
+        // Let at most two seasons contact providers concurrently.
+        .buffer_unordered(2)
+        .collect::<BTreeMap<_,_>>()
+        .await;
+    Ok(Json(
+        json!({"subject":q.subject,"source_mode":mode,"rows":rows.into_values().collect::<Vec<_>>()}),
     ))
 }

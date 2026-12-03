@@ -138,21 +138,6 @@ async fn symlink_target_rejected() {
     tokio::fs::remove_dir_all(app.root).await.unwrap();
 }
 
-#[test]
-fn study_ports_are_explicit_local_only() {
-    for port in [0, 80, 443, 47831, 47832] {
-        assert!(study_base(port).is_err())
-    }
-    assert_eq!(study_base(57338).unwrap(), "http://127.0.0.1:57338");
-}
-#[tokio::test]
-async fn fake_study_identity_rejected() {
-    let (_app, p) = mock_app(
-        br#"{"status":"ok","core":"other","mode":"local","pdf_engine":"PdfCraft 0.20.0"}"#.to_vec(),
-    );
-    let port = reqwest::Url::parse(&p.source_url).unwrap().port().unwrap();
-    assert_eq!(probe_study(port).await.unwrap_err().0, StatusCode::CONFLICT);
-}
 #[tokio::test]
 async fn empty_batch_rejected() {
     let app = App {
@@ -166,31 +151,6 @@ async fn empty_batch_rejected() {
         batch(State(app), HeaderMap::new(), Json(Batch { ids: vec![] }))
             .await
             .is_err()
-    );
-}
-#[tokio::test]
-async fn unconfirmed_import_rejected() {
-    let app = App {
-        queue: Default::default(),
-        client: reqwest::Client::new(),
-        files: Default::default(),
-        io: Default::default(),
-        root: std::env::temp_dir().join("unused-cpaper"),
-    };
-    assert_eq!(
-        study_import(
-            State(app),
-            HeaderMap::new(),
-            Path("9709_s23_qp_12.pdf".into()),
-            Json(StudyConfirm {
-                port: 57338,
-                confirmed: false
-            })
-        )
-        .await
-        .unwrap_err()
-        .0,
-        StatusCode::BAD_REQUEST
     );
 }
 #[tokio::test]
@@ -220,20 +180,4 @@ fn foreign_origin() {
     let mut h = HeaderMap::new();
     h.insert("origin", "https://evil.test".parse().unwrap());
     assert!(check_origin(&h).is_err());
-}
-
-#[test]
-fn import_receipt_requires_exact_identity() {
-    let good = json!({"imports":[{"id":"abc","filename":"9709_s23_qp_12.pdf","hash":"expected","status":"awaiting_agent"}]});
-    assert!(validate_receipt(&good, "9709_s23_qp_12.pdf", "expected").is_ok());
-    for bad_value in [
-        json!({"imports":[]}),
-        json!({}),
-        json!({"imports":[{"id":"abc","filename":"other.pdf","hash":"expected","status":"awaiting_agent"}]}),
-        json!({"imports":[{"id":"abc","filename":"9709_s23_qp_12.pdf","hash":"wrong","status":"awaiting_agent"}]}),
-        json!({"imports":[{"filename":"9709_s23_qp_12.pdf","hash":"expected","status":"awaiting_agent"}]}),
-        json!({"imports":[{"id":"abc","filename":"9709_s23_qp_12.pdf","hash":"expected","status":"unknown"}]}),
-    ] {
-        assert!(validate_receipt(&bad_value, "9709_s23_qp_12.pdf", "expected").is_err());
-    }
 }
