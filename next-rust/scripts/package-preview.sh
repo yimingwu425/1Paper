@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# Package pre-built release binaries without changing any installed application.
+# Build and package the current release binaries without changing any installed application.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:?Usage: package-preview.sh NEW_OUTPUT_DIRECTORY}"
 [[ ! -e "$OUT" ]] || { echo 'Refusing to overwrite an existing output directory.' >&2; exit 1; }
-for file in "$ROOT/core/target/release/cpaper-core" "$ROOT/desktop/target/release/cpaper-desktop" "$ROOT/web/dist/index.html"; do
- [[ -f "$file" ]] || { echo "Missing build: $file" >&2; exit 1; }
+source "$ROOT/scripts/rust-toolchain.sh"
+resolve_cargo "$ROOT"
+npm --prefix "$ROOT/web" run build
+for crate in core desktop; do
+ target="${CARGO_TARGET_DIR:-$ROOT/$crate/target}"
+ args=(--locked --offline --release --manifest-path "$ROOT/$crate/Cargo.toml" --target-dir "$target")
+ # Relink our own crate even if an old/copied binary has a newer mtime;
+ # keep cached third-party dependencies.
+ "$CARGO" clean "${args[@]}" -p "cpaper-$crate"
+ if [[ "$crate" = desktop ]]; then args+=(--features custom-protocol); fi
+ "$CARGO" build "${args[@]}"
 done
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
@@ -13,8 +22,8 @@ STAGE="$(mktemp -d /tmp/1paper-bundle.XXXXXX)"
 trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/1Paper Preview.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/core"
-cp -X "$ROOT/desktop/target/release/cpaper-desktop" "$APP/Contents/MacOS/cpaper-desktop"
-cp -X "$ROOT/core/target/release/cpaper-core" "$APP/Contents/Resources/core/cpaper-core"
+cp -X "${CARGO_TARGET_DIR:-$ROOT/desktop/target}/release/cpaper-desktop" "$APP/Contents/MacOS/cpaper-desktop"
+cp -X "${CARGO_TARGET_DIR:-$ROOT/core/target}/release/cpaper-core" "$APP/Contents/Resources/core/cpaper-core"
 ditto "$ROOT/web/dist" "$APP/Contents/Resources/web"
 cp -X "$ROOT/desktop/icons/1paper/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp -X "$ROOT/desktop/bundle/Info.plist" "$APP/Contents/Info.plist"

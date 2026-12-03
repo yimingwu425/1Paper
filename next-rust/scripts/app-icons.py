@@ -106,7 +106,7 @@ def check():
     assert manifest["source"] == "source.svg"
     assert (ICONS / manifest["generator"]).resolve() == ROOT / "scripts/1paper-icons.py"
     assert set(manifest["sha256"]) == expected_files, "Missing or unexpected manifest entries"
-    assert {p.name for p in ICONS.iterdir()} == expected_files | {"manifest.json"}, "Untracked icon assets"
+    assert {p.name for p in ICONS.iterdir() if p.name != ".DS_Store"} == expected_files | {"manifest.json"}, "Untracked icon assets"
     assets = {name: (ICONS / name).read_bytes() for name in expected_files}
     for name, raw in assets.items():
         assert digest(raw) == manifest["sha256"][name], f"SHA-256 mismatch: {name}"
