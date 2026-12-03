@@ -19,10 +19,8 @@ ditto "$ROOT/web/dist" "$APP/Contents/Resources/web"
 cp -X "$ROOT/desktop/icons/1paper/icon.icns" "$APP/Contents/Resources/icon.icns"
 cp -X "$ROOT/desktop/bundle/Info.plist" "$APP/Contents/Info.plist"
 PLIST="$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier local.1paper.preview' "$PLIST"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleName 1Paper Preview' "$PLIST"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName 1Paper Preview' "$PLIST"
-/usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 11.0' "$PLIST"
 plutil -lint "$PLIST"
 # Remove copied Finder/resource-fork metadata from this newly generated bundle only.
 xattr -cr "$APP"
@@ -32,17 +30,20 @@ codesign --force --sign - "$APP/Contents/MacOS/cpaper-desktop"
 xattr -cr "$APP"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
-ditto --noextattr --norsrc "$APP" "$OUT/1Paper Preview.app"
-APP="$OUT/1Paper Preview.app"
-codesign --verify --deep --strict --verbose=2 "$APP"
-ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/1Paper-Preview-macOS-arm64.zip"
-shasum -a 256 "$OUT/1Paper-Preview-macOS-arm64.zip" > "$OUT/SHA256SUMS.txt"
+# Verify the ZIP on local staging storage. An output folder managed by a
+# macOS File Provider can reattach FinderInfo to an unpacked signed app.
+ZIP="1Paper-Preview-macOS-arm64.zip"
+ditto -c -k --noextattr --norsrc --keepParent "$APP" "$STAGE/$ZIP"
+ditto -x -k "$STAGE/$ZIP" "$STAGE/verify"
+codesign --verify --deep --strict --verbose=2 "$STAGE/verify/1Paper Preview.app"
+cp -X "$STAGE/$ZIP" "$OUT/$ZIP"
+(cd "$OUT" && shasum -a 256 "$ZIP" > SHA256SUMS.txt)
 cat > "$OUT/README.txt" <<'NOTES'
 1Paper Preview — Apple Silicon / macOS 11+
 
 本地预览包，不是经过 Apple 公证的正式发行版。
 本包包含 Rust 核心、桌面窗口和前端，无需 Node、Rust 或终端服务。
-解压后双击 1Paper Preview.app。无需覆盖旧版或移入 Applications。
+请将 ZIP 解压到未同步的本地目录，再双击 1Paper Preview.app。无需覆盖旧版或移入 Applications。
 数据默认保存在 ~/Library/Application Support/1Paper Preview/downloads。
 不会自动导入、迁移或覆盖旧版数据；可以在设置里选择保存目录。
 请先退出已有的找卷本地服务（端口 47831）；本应用不会终止其他服务。
@@ -51,4 +52,4 @@ cat > "$OUT/README.txt" <<'NOTES'
 仅做 ad-hoc 本地签名，未做 Developer ID 签名、公证或 Intel 兼容验证。
 若 macOS 阻止打开，请先核对来源与 SHA256，不要全局关闭系统安全保护。
 NOTES
-printf '\nPackage: %s\n' "$APP"
+printf '\nPackage: %s\n' "$OUT/$ZIP"

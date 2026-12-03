@@ -248,16 +248,12 @@ fn check_origin(h: &HeaderMap) -> Result<(), ErrApi> {
     }
     Ok(())
 }
-#[tokio::main]
-async fn main() {
-    let root = std::env::var_os("CPAPER_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/downloads"));
-    let client = reqwest::Client::builder()
+fn source_client() -> reqwest::Client {
+    reqwest::Client::builder()
         .no_proxy()
         .http1_only()
         .timeout(std::time::Duration::from_secs(45))
-        .user_agent("C-Paper/0.1 local-migration")
+        .user_agent(concat!("1Paper/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() > 5 || !allowed(attempt.url()) {
                 attempt.error("题源重定向目标不在允许列表")
@@ -266,9 +262,15 @@ async fn main() {
             }
         }))
         .build()
-        .unwrap();
+        .unwrap()
+}
+#[tokio::main]
+async fn main() {
+    let root = std::env::var_os("CPAPER_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/downloads"));
     let app = App {
-        client,
+        client: source_client(),
         files: Default::default(),
         io: Default::default(),
         root,
@@ -324,7 +326,7 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:47831")
         .await
         .expect("端口 47831 已占用；未停止其他进程");
-    println!("C-Paper core http://127.0.0.1:47831");
+    println!("1Paper core http://127.0.0.1:47831");
     axum::serve(listener, router).await.unwrap();
 }
 

@@ -32,6 +32,8 @@ run core-tests "$CARGO" test --locked --offline --manifest-path "$ROOT/core/Carg
 run core-build "$CARGO" build --locked --offline --manifest-path "$ROOT/core/Cargo.toml"
 run web-tests npm --prefix "$ROOT/web" test
 run web-build npm --prefix "$ROOT/web" run build
-run shell-syntax bash -n "$ROOT/scripts/run-local.sh" "$ROOT/scripts/desktop-local.sh" "$ROOT/scripts/assemble-desktop.sh" "$ROOT/scripts/verify-local.sh" "$ROOT/scripts/verify-cloud.sh"
+for script in "$ROOT"/scripts/*.sh; do
+ run "syntax-$(basename "$script" .sh)" bash -n "$script"
+done
 echo 'PASS: Linux core/web offline checks only. NOT RUN: macOS/Tauri build, native picker/UI, live providers, production Study.' | tee "$LOG/SUMMARY.txt"
 echo "Logs: $LOG"

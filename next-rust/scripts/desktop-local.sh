@@ -1,19 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REFERENCE="/Users/yimingwu/Documents/Codex/2026-11-09/task/local-v5/study-app-v2"
 if lsof -nP -iTCP:47831 -sTCP:LISTEN >/dev/null 2>&1; then
  echo '47831 已有服务。请先确认并退出已有 1Paper 核心；本脚本不终止已有进程。' >&2; exit 1
 fi
-if command -v cargo >/dev/null; then CARGO="$(command -v cargo)"
-elif [[ -x "$REFERENCE/.toolchain/cargo/bin/cargo" ]]; then
- export CARGO_HOME="$REFERENCE/.toolchain/cargo" RUSTUP_HOME="$REFERENCE/.toolchain/rustup"
- CARGO="$CARGO_HOME/bin/cargo"
-else echo '请安装官方 Rust 工具链：https://rustup.rs' >&2; exit 1; fi
+source "$ROOT/scripts/rust-toolchain.sh"
+resolve_cargo "$ROOT"
 [[ -d "$ROOT/web/node_modules" ]] || npm --prefix "$ROOT/web" ci
 npm --prefix "$ROOT/web" run build
-"$CARGO" build --manifest-path "$ROOT/core/Cargo.toml"
-"$CARGO" build --manifest-path "$ROOT/desktop/Cargo.toml"
+"$CARGO" build --locked --manifest-path "$ROOT/core/Cargo.toml"
+"$CARGO" build --locked --manifest-path "$ROOT/desktop/Cargo.toml"
 bash "$ROOT/scripts/assemble-desktop.sh"
 export CPAPER_WEB_DIR="$ROOT/web/dist"
 "$ROOT/core/target/debug/cpaper-core" & CORE_PID=$!

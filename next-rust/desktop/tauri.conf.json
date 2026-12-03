@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "1Paper",
   "version": "0.1.0",
-  "identifier": "local.cpaper.next",
+  "identifier": "local.1paper.preview",
   "build": {
     "frontendDist": "assets"
   },
@@ -15,6 +15,9 @@
   },
   "bundle": {
     "active": false,
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
     "icon": [
       "icons/1paper/icon.png",
       "icons/1paper/32x32.png",

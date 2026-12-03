@@ -117,7 +117,7 @@ mod tests {
             "9702_w24_er.pdf",
         ];
         for name in names {
-            local_library::upload(
+            let Json(uploaded) = local_library::upload(
                 State(app.clone()),
                 Path(name.into()),
                 HeaderMap::new(),
@@ -125,6 +125,8 @@ mod tests {
             )
             .await
             .unwrap();
+            assert_eq!(uploaded["file"]["filename"], name);
+            assert_eq!(uploaded["duplicate"], false);
         }
         let id = paper_id("local", names[0]);
         app.files.lock().await.retain(|key, _| key == &id);

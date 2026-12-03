@@ -63,7 +63,7 @@ afterEach(() => {
   sessionStorage.clear();
   vi.unstubAllGlobals();
 });
-describe('C-Paper user-directed workflow', () => {
+describe('1Paper user-directed workflow', () => {
   it('resolves only real catalogue names or an explicit four-digit code', () => {
     expect(resolveSubject('9709', subjects)?.name).toBe('数学');
     expect(resolveSubject('Physics', subjects)?.code).toBe('9702');

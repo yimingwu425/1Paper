@@ -55,6 +55,29 @@ fn query_validation() {
         "Jun"
     );
 }
+#[tokio::test]
+async fn source_client_identifies_as_1paper() {
+    let router = Router::new().route(
+        "/",
+        get(|headers: HeaderMap| async move { headers["user-agent"].to_str().unwrap().to_owned() }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let result = source_client()
+        .get(format!("http://{address}/"))
+        .send()
+        .await;
+    let actual = result
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    server.abort();
+    assert_eq!(actual, concat!("1Paper/", env!("CARGO_PKG_VERSION")));
+}
 fn mock_app(body: Vec<u8>) -> (App, Paper) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

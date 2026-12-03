@@ -199,7 +199,7 @@ pub(super) async fn choose_directory(
         std::process::Command::new("/usr/bin/osascript")
             .args([
                 "-e",
-                "tell application \"Finder\"\nactivate\nset chosen to choose folder with prompt \"选择 C-Paper 保存目录\"\nreturn POSIX path of chosen\nend tell",
+                "tell application \"Finder\"\nactivate\nset chosen to choose folder with prompt \"选择 1Paper 保存目录\"\nreturn POSIX path of chosen\nend tell",
             ])
             .output()
     })
