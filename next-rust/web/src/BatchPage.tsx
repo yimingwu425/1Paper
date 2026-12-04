@@ -242,7 +242,7 @@ export function BatchPage({
       )}
       {plan && (
         <div className="batch-confirm">
-          <DownloadPlan key={plan.token} plan={plan} onStarted={onStarted} />
+          {!directoryDirty && <DownloadPlan key={plan.token} plan={plan} onStarted={onStarted} />}
           <details className="directory-advanced plan-directory">
             <summary>更改保存位置</summary>
             <SaveDirectory

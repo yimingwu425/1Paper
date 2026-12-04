@@ -276,23 +276,21 @@ it('shows real cooldown and keeps cancellation available without automatic retry
   expect(vi.mocked(fetch).mock.calls.every((c) => !c[1]?.method)).toBe(true);
 });
 
-it('keeps a dirty directory blocking preview when external download settings change', () => {
+it('keeps a dirty directory draft intact when external download settings change', () => {
+  const dirty = vi.fn();
   const { rerender } = render(
-    <BatchPage settings={initial} onSettings={vi.fn()} onStarted={vi.fn()} />,
+    <SaveDirectory settings={initial} onSaved={vi.fn()} onDraftChange={dirty} />,
   );
-  fireEvent.change(screen.getByLabelText('批量科目'), { target: { value: '9709' } });
   fireEvent.change(screen.getByLabelText('保存文件夹路径'), { target: { value: '/unsaved' } });
   rerender(
-    <BatchPage
+    <SaveDirectory
       settings={{ ...initial, download_concurrency: 7 }}
-      onSettings={vi.fn()}
-      onStarted={vi.fn()}
+      onSaved={vi.fn()}
+      onDraftChange={dirty}
     />,
   );
   expect((screen.getByLabelText('保存文件夹路径') as HTMLInputElement).value).toBe('/unsaved');
-  expect((screen.getByRole('button', { name: '预览批量清单' }) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(dirty).toHaveBeenLastCalledWith(true);
 });
 it('reads queue provenance from the real nested file contract and counts interrupted items as processed', async () => {
   vi.mocked(fetch).mockImplementation(async () =>
