@@ -1,33 +1,34 @@
 /* Shared typography, palette and controls. Paper pixels use the light scheme. */
 :root {
   color-scheme: light;
-  --canvas: light-dark(var(--pd-paper), #10151e);
-  --surface: light-dark(var(--pd-white), #182233);
-  --inset: light-dark(#eff1f5, #111a2a);
-  --line: light-dark(#d7dde6, #384963);
-  --text: light-dark(var(--pd-ink), #f0f4fa);
-  --muted: light-dark(#4c596b, #b5c5da);
-  --accent: light-dark(#2949bb, #a9c2ff);
-  --accent-fill: light-dark(#e7edff, #243c67);
-  --error: light-dark(#922b28, #ffc6bb);
-  --error-fill: light-dark(#fff1ee, #3d2327);
-  --okay: light-dark(#245c49, #a8ddc9);
-  --okay-fill: light-dark(#eaf6ed, #17382e);
-  --nav-start: #192e48;
-  --nav-end: #101b2b;
-  --nav-muted: #c7d7ea;
-  --nav-accent: #bbc9ff;
-  --nav-selected: rgb(255 255 255 / 0.11);
-  --overlay: rgb(8 9 12 / 0.72);
-  --shadow: 0 12px 32px color-mix(in srgb, var(--pd-ambient) 12%, transparent);
+  --canvas: light-dark(#f4f7fc, #111b2d);
+  --surface: light-dark(#ffffff, #19263b);
+  --inset: light-dark(#edf2f9, #142036);
+  --line: light-dark(#d9e2f0, #344762);
+  --text: light-dark(#182641, #e9f0ff);
+  --muted: light-dark(#586981, #afc0da);
+  --accent: light-dark(#165dee, #aac8ff);
+  --accent-hover: light-dark(#104dcb, #c1d7ff);
+  --accent-fill: light-dark(#d6e5ff, #294776);
+  --on-accent: light-dark(#ffffff, #0c316d);
+  --on-accent-fill: light-dark(#134da9, #c4d9ff);
+  --error: light-dark(#b42318, #ffb4ab);
+  --error-fill: light-dark(#fff0ee, #492523);
+  --okay: light-dark(#16734b, #83d6ac);
+  --okay-fill: light-dark(#eaf6ef, #163c2c);
+  --nav-bg: light-dark(#e8effa, #111d31);
+  --nav-selected: light-dark(#d6e5ff, #294776);
+  --overlay: rgb(10 17 32 / 0.52);
+  --shadow: 0 12px 36px color-mix(in srgb, var(--accent) 9%, transparent);
+  --card-shadow: 0 4px 20px color-mix(in srgb, var(--text) 4%, transparent);
   --s1: var(--pd-grid);
   --s2: calc(2 * var(--pd-grid));
   --s3: calc(3 * var(--pd-grid));
   --s4: calc(4 * var(--pd-grid));
   --s6: calc(6 * var(--pd-grid));
-  --section-pad: clamp(12px, 2.6vw, 28px);
+  --section-pad: clamp(16px, 2.8vw, 32px);
   --workspace-width: 72rem;
-  --sidebar-width: 11rem;
+  --sidebar-width: 13.5rem;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -41,18 +42,23 @@
 @supports not (color: light-dark(white, black)) {
   :root {
     color-scheme: light;
-    --canvas: var(--pd-paper);
-    --surface: var(--pd-white);
-    --inset: #eff1f5;
-    --line: #d7dde6;
-    --text: var(--pd-ink);
-    --muted: #4c596b;
-    --accent: #2949bb;
-    --accent-fill: #e7edff;
-    --error: #922b28;
-    --error-fill: #fff1ee;
-    --okay: #245c49;
-    --okay-fill: #eaf6ed;
+    --canvas: #f4f7fc;
+    --surface: #ffffff;
+    --inset: #edf2f9;
+    --line: #d9e2f0;
+    --text: #182641;
+    --muted: #586981;
+    --accent: #165dee;
+    --accent-hover: #104dcb;
+    --accent-fill: #d6e5ff;
+    --on-accent: #ffffff;
+    --on-accent-fill: #134da9;
+    --error: #b42318;
+    --error-fill: #fff0ee;
+    --okay: #16734b;
+    --okay-fill: #eaf6ef;
+    --nav-bg: #e8effa;
+    --nav-selected: #d6e5ff;
   }
 }
 
@@ -124,8 +130,10 @@ button {
   border-radius: var(--pd-radius-input);
 }
 :where(input:not([type='checkbox'], [type='radio'], [type='file']), select) {
-  padding: var(--s1) var(--s3);
-  background: var(--inset);
+  padding: 8px 14px;
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--muted) 42%, var(--line));
+  border-radius: 12px;
 }
 :where(input[type='checkbox'], input[type='radio'], progress) {
   accent-color: var(--accent);
@@ -135,39 +143,85 @@ button {
   align-items: center;
   justify-content: center;
   gap: var(--s2);
-  padding: var(--s2) var(--s3);
+  padding: 10px 18px;
   background: var(--surface);
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
 }
 :where(button:hover:not(:disabled), button[aria-pressed='true'], button[aria-expanded='true']) {
   background: var(--accent-fill);
-  color: var(--accent);
+  color: var(--on-accent-fill);
 }
 :where(button:disabled) {
-  opacity: 0.52;
+  opacity: 1;
+  background: var(--inset);
+  color: var(--muted);
+  border-color: var(--line);
   cursor: not-allowed;
 }
 :where(button, label) > svg {
   flex-shrink: 0;
 }
 .primary {
-  background: var(--text);
-  color: var(--canvas);
+  background: var(--accent);
+  color: var(--on-accent);
   border-color: transparent;
   border-radius: var(--pd-radius-pill);
-  font-weight: 650;
+  font-weight: 600;
+  padding-inline: 22px;
 }
 .primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 85%, var(--canvas));
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+.primary:disabled {
+  background: var(--inset);
+  color: var(--muted);
+  border-color: transparent;
+}
+.secondary {
+  background: var(--accent-fill);
+  color: var(--on-accent-fill);
+  border-color: transparent;
+  border-radius: var(--pd-radius-pill);
+  font-weight: 600;
+}
+.secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-fill) 82%, var(--accent));
+  color: var(--on-accent-fill);
+}
+.secondary:disabled {
+  background: var(--inset);
+  color: var(--muted);
+  border-color: transparent;
 }
 :where(.text-button, .icon-button) {
   background: transparent;
   border-color: transparent;
   color: var(--accent);
 }
-:where(.icon-button, .info-button) {
-  inline-size: var(--pd-action-height);
+.icon-button {
+  inline-size: 36px;
+  min-block-size: 36px;
+  border-radius: 50%;
   padding: 0;
+  color: var(--muted);
+}
+.info-button {
+  inline-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  border-radius: 50%;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.info-button:hover:not(:disabled) {
+  background: var(--accent-fill);
+  color: var(--on-accent-fill);
 }
 .check-label {
   display: inline-flex;
@@ -205,12 +259,13 @@ button {
   position: sticky;
   inset-block-start: 0;
   min-block-size: 100dvh;
-  padding: var(--s4);
-  background: linear-gradient(155deg, var(--nav-start), var(--nav-end));
-  color: var(--pd-white);
+  padding: 28px 16px 20px;
+  background: var(--nav-bg);
+  border-inline-end: 1px solid var(--line);
+  color: var(--text);
 }
 .sidebar :focus-visible {
-  outline-color: var(--nav-accent);
+  outline-color: var(--accent);
 }
 .brand,
 .sidebar nav button {
@@ -218,26 +273,40 @@ button {
   gap: var(--s3);
   width: 100%;
   border: 1px solid transparent;
+  border-radius: var(--pd-radius-pill);
   background: transparent;
-  color: var(--nav-muted);
+  color: var(--muted);
+  font-size: 14px;
 }
 .brand {
-  margin-block-end: var(--s6);
-  color: var(--pd-white);
-  font: 700 23px/1 var(--pd-font-display);
+  padding: 8px 12px;
+  margin-block-end: 28px;
+  color: var(--text);
+  font: 700 22px/1 var(--pd-font-display);
   letter-spacing: -0.04em;
+}
+.brand img {
+  border-radius: 9px;
 }
 .sidebar nav {
   display: grid;
-  gap: var(--s1);
+  gap: 6px;
 }
-.sidebar :is(.brand, nav button):is(:hover, .selected) {
+.sidebar nav button {
+  padding: 11px 16px;
+  min-block-size: 44px;
+}
+.sidebar :is(.brand, nav button):hover {
+  background: var(--inset);
+  color: var(--text);
+}
+.sidebar nav button.selected {
   background: var(--nav-selected);
-  border-color: var(--pd-glass-line);
-  color: var(--pd-white);
+  color: var(--on-accent-fill);
+  font-weight: 600;
 }
 .sidebar .selected svg {
-  color: var(--nav-accent);
+  color: var(--on-accent-fill);
 }
 .workspace,
 .results {
@@ -253,9 +322,10 @@ button {
 .batch-form,
 .legacy-section {
   padding: var(--section-pad);
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
   background: var(--surface);
   border-radius: var(--pd-radius-card);
+  box-shadow: var(--card-shadow);
 }
 .section-heading,
 .page-heading {

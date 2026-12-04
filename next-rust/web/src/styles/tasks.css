@@ -21,7 +21,18 @@
 :where(.save-directory, .source-settings, .batch-form, .directory-advanced) {
   display: grid;
   align-items: start;
-  gap: var(--s3);
+  gap: 18px;
+}
+.batch-form > fieldset {
+  display: grid;
+  gap: 18px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.batch-form > button.primary,
+.save-directory > button.secondary {
+  justify-self: start;
 }
 :where(.save-directory, .source-settings, .batch-form) p {
   margin-block-end: 0;
@@ -32,15 +43,62 @@
 .year-range,
 .queue-overview,
 .queue-actions,
-.option-group,
 .transfer-settings {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--s3);
+}
+.option-group {
+  display: grid;
+  gap: 10px;
+  align-items: start;
+}
+.option-group > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.option-group > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.option-group label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 40px;
+  padding: 8px 16px;
+  border-radius: var(--pd-radius-pill);
+  background: var(--inset);
+  color: var(--text);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.option-group label:has(input:checked) {
+  background: var(--accent-fill);
+  color: var(--on-accent-fill);
+  font-weight: 500;
+}
+.option-group label:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.option-group label input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 .field-heading {
-  margin-block-end: var(--s2);
+  margin-block-end: 0;
+  gap: var(--s2);
 }
 .field-heading :is(h2, h3) {
   margin: 0;
@@ -49,9 +107,8 @@
   flex: 1 0 min(100%, 20rem);
 }
 .directory-advanced {
-  padding: var(--s2);
+  padding: var(--s1) 0;
 }
-.option-group,
 .transfer-settings {
   align-items: end;
 }
@@ -59,7 +116,17 @@
 .year-range > label,
 .wide-label {
   display: grid;
-  gap: var(--s1);
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.year-range > label input {
+  width: 6.5rem;
+}
+.year-range > span {
+  align-self: end;
+  padding-block-end: 10px;
+  color: var(--muted);
 }
 :where(.batch-form, .source-settings, .save-directory) input {
   max-inline-size: 100%;
