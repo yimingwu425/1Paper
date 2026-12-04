@@ -44,6 +44,7 @@ export function BatchPage({
     setBusy(false);
     setPlan(null);
     setError('');
+    setDirectoryDirty(false);
   }
   useEffect(
     () => () => {
@@ -234,23 +235,29 @@ export function BatchPage({
           {busy ? '正在逐项查询…' : '预览批量清单'}
         </button>
       </form>
-      <SaveDirectory
-        settings={settings}
-        onSaved={onSettings}
-        onDraftChange={(dirty) => {
-          invalidate();
-          setDirectoryDirty(dirty);
-        }}
-      />
-      {directoryDirty && (
-        <p className="quiet">保存位置已修改，请先点击「应用保存位置」，再预览清单。</p>
-      )}
       {error && (
         <p className="precheck-error" role="alert">
           {error}
         </p>
       )}
-      {plan && <DownloadPlan key={plan.token} plan={plan} onStarted={onStarted} />}
+      {plan && (
+        <div className="batch-confirm">
+          <DownloadPlan key={plan.token} plan={plan} onStarted={onStarted} />
+          <details className="directory-advanced plan-directory">
+            <summary>更改保存位置</summary>
+            <SaveDirectory
+              settings={settings}
+              onSaved={onSettings}
+              onDraftChange={(dirty) => {
+                setDirectoryDirty(dirty);
+              }}
+            />
+            {directoryDirty && (
+              <p className="quiet">保存位置已修改，请先点击「应用保存位置」，再重新预览清单。</p>
+            )}
+          </details>
+        </div>
+      )}
     </section>
   );
 }

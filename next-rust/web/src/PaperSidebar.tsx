@@ -1,4 +1,5 @@
 import { Search, Layers, Star, Settings as SettingsIcon, FolderDown } from 'lucide-react';
+import { ThemeControl } from './ThemeControl';
 import type { PaperWorkspace } from './usePaperWorkspace';
 export function PaperSidebar({
   page,
@@ -15,7 +16,7 @@ export function PaperSidebar({
   return (
     <aside className="sidebar" inert={inert}>
       <button className="brand" onClick={() => setPage('search')}>
-        <img src="/icons/1paper.svg" width="32" height="32" alt="" />
+        <img src="/icons/1paper.svg" width="36" height="36" alt="" />
         1Paper
       </button>
       <nav aria-label="主导航">
@@ -31,6 +32,9 @@ export function PaperSidebar({
           </button>
         ))}
       </nav>
+      <div className="sidebar-footer">
+        <ThemeControl storageKey="cpaper.1mdesign.theme" />
+      </div>
     </aside>
   );
 }

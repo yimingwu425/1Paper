@@ -48,12 +48,20 @@ fn main() {
                 }
             };
             let origin = url.origin();
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
-                .title("1Paper")
-                .inner_size(1240.0, 860.0)
-                .min_inner_size(800.0, 600.0)
-                .on_navigation(move |target| target.origin() == origin)
-                .build()?;
+            let builder = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::External(url),
+            )
+            .title("1Paper")
+            .inner_size(1240.0, 860.0)
+            .min_inner_size(800.0, 600.0)
+            .on_navigation(move |target| target.origin() == origin);
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true);
+            builder.build()?;
             Ok(())
         })
         .on_window_event(|window, event| {

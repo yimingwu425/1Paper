@@ -436,21 +436,20 @@ it('reports a picker failure without pretending the directory was saved', async 
   expect(saved).not.toHaveBeenCalled();
 });
 
-it('re-enables preview when path and merge drafts return to saved settings', async () => {
-  render(<BatchPage settings={settings} onSettings={vi.fn()} onStarted={vi.fn()} />);
-  fillBatch();
-  const preview = screen.getByRole('button', { name: '预览批量清单' }) as HTMLButtonElement;
+it('reports draft dirty state cleanly when path and merge drafts return to saved settings', async () => {
+  const dirty = vi.fn();
+  render(<SaveDirectory settings={settings} onSaved={vi.fn()} onDraftChange={dirty} />);
   fireEvent.change(screen.getByLabelText('保存文件夹路径'), { target: { value: '/new' } });
-  expect(preview.disabled).toBe(true);
+  expect(dirty).toHaveBeenLastCalledWith(true);
   fireEvent.change(screen.getByLabelText('保存文件夹路径'), {
     target: { value: settings.download_dir },
   });
-  expect(preview.disabled).toBe(false);
+  expect(dirty).toHaveBeenLastCalledWith(false);
   const merge = screen.getByLabelText('合并年份文件夹（平铺保存）');
   fireEvent.click(merge);
-  expect(preview.disabled).toBe(true);
+  expect(dirty).toHaveBeenLastCalledWith(true);
   fireEvent.click(merge);
-  expect(preview.disabled).toBe(false);
+  expect(dirty).toHaveBeenLastCalledWith(false);
 });
 it.each(['success', 'cancel', 'failure'])(
   'survives StrictMode picker %s and unlocks after the result',

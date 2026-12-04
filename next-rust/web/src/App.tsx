@@ -1,7 +1,6 @@
 import { Check, X, RefreshCw } from 'lucide-react';
 import { PaperSidebar } from './PaperSidebar';
 import { request, type Subject } from './api';
-import { ThemeControl } from './ThemeControl';
 import { BatchPage } from './BatchPage';
 import { SettingsPage, FavoritesPage } from './Preferences';
 import { usePaperWorkspace } from './usePaperWorkspace';
@@ -96,9 +95,6 @@ export function App() {
             onStarted={() => setPage('downloads')}
           />
         )}
-        <div hidden={page !== 'settings'} className="settings-appearance">
-          <ThemeControl storageKey="cpaper.1mdesign.theme" />
-        </div>
         {page === 'settings' && (
           <SettingsPage
             settings={settings}

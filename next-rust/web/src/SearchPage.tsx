@@ -10,7 +10,7 @@ import {
   RefreshCw,
   Star,
 } from 'lucide-react';
-import { fileLabel } from './api';
+import { fileLabel, type Subject } from './api';
 import { LocalLibrary, RemoveLocalFile } from './LocalLibrary';
 import { SubjectSearch } from './SubjectSearch';
 import { InfoTip } from './InfoTip';
@@ -76,32 +76,59 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
     setError('');
     setPrecise(false);
   }
-  const shortcuts = favorites.length
-    ? favorites
-    : [
-        { code: '9702', name: 'Physics' },
-        { code: '9709', name: 'Mathematics' },
-        { code: '9708', name: 'Economics' },
-      ];
+  const [recentSubjects, setRecentSubjects] = useState<Subject[]>(() => {
+    try {
+      const raw = localStorage.getItem('1paper.recent.subjects');
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (item): item is Subject =>
+            !!item &&
+            typeof item === 'object' &&
+            typeof (item as Subject).code === 'string' &&
+            typeof (item as Subject).name === 'string',
+        )
+        .slice(0, 4);
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    if (!activeSubject) return;
+    setRecentSubjects((prev) => {
+      const next = [activeSubject, ...prev.filter((s) => s.code !== activeSubject.code)].slice(
+        0,
+        4,
+      );
+      try {
+        localStorage.setItem('1paper.recent.subjects', JSON.stringify(next));
+      } catch {
+        /* Ignore storage errors */
+      }
+      return next;
+    });
+  }, [activeSubject]);
+
   return (
     <>
-      <div className="paper-favorites" aria-label="我的常用科目">
-        <strong>我的常用科目</strong>
-        {shortcuts.map((subject) => (
-          <button
-            className="secondary"
-            key={subject.code}
-            onClick={() => {
-              invalidateInputs();
-              setPrecise(false);
-              setActiveSubject(subject);
-            }}
-          >
-            {subject.code} {subject.name}
-          </button>
-        ))}
-      </div>
-      <LocalLibrary onOpen={openLocalLibrary} />
+      {recentSubjects.length > 0 && (
+        <div className="paper-favorites" aria-label="最近查询科目">
+          {recentSubjects.map((subject) => (
+            <button
+              className="secondary"
+              key={subject.code}
+              onClick={() => {
+                invalidateInputs();
+                setPrecise(false);
+                setActiveSubject(subject);
+              }}
+            >
+              {subject.code} {subject.name}
+            </button>
+          ))}
+        </div>
+      )}
       <SubjectSearch
         loading={loading}
         compact={!!result || !!activeSubject}
@@ -319,6 +346,7 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
           )}
         </section>
       )}
+      <LocalLibrary onOpen={openLocalLibrary} />
     </>
   );
 }

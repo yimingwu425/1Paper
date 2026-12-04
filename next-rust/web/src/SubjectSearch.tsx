@@ -141,12 +141,7 @@ export function SubjectSearch({
     <section className={'hero ' + (compact ? 'compact ' : '') + (subject ? 'has-subject' : '')}>
       {!compact && (
         <header className="paper-masthead">
-          <span className="paper-kicker" aria-hidden="true">
-            <i />
-            1PAPER &nbsp; / &nbsp; PAPER INDEX
-          </span>
           <h1>找卷</h1>
-          <p>按科目、年份和考季查找原卷与评分标准。</p>
         </header>
       )}
       {compact && <h1>找卷</h1>}

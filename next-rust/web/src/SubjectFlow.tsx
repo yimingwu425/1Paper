@@ -144,7 +144,7 @@ export function SubjectFlow({
       className={'subject-flow ' + (filtered ? 'filtered' : '')}
       data-motion={reduced ? 'reduced' : 'auto'}
     >
-      <div className="paper-catalogue-head">
+      <div className="paper-catalogue-head sr-only">
         <span>科目目录</span>
         {!reduced && !filtered && subjects.length > 3 && (
           <button

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FolderOpen } from 'lucide-react';
 import { request, SearchResult } from './api';
 export function LocalLibrary({ onOpen }: { onOpen: (r: SearchResult) => void }) {
   const [busy, setBusy] = useState(false),
@@ -51,7 +52,10 @@ export function LocalLibrary({ onOpen }: { onOpen: (r: SearchResult) => void }) 
   }
   return (
     <details className="local-library">
-      <summary>本地试卷文件夹</summary>
+      <summary title="本地试卷文件夹" aria-label="本地试卷文件夹">
+        <FolderOpen size={15} aria-hidden="true" />
+        <span className="sr-only">本地试卷文件夹</span>
+      </summary>
       <p>选择文件夹，按 CAIE 文件名整理试卷和评分标准。文件留在本机。</p>
       <label>
         导入文件夹{' '}

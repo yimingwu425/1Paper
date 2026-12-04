@@ -1,4 +1,4 @@
-import { ArrowRight, Download, RefreshCw } from 'lucide-react';
+import { ArrowRight, Eye, FolderOpen, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCatalogue } from './useCatalogue';
 import { request } from './api';
@@ -128,17 +128,26 @@ export function DownloadsPage({ model }: { model: PaperWorkspace }) {
     <section className="workspace downloads-page">
       <div className="page-heading">
         <h1>下载管理</h1>
-        <button
-          className="secondary"
-          disabled={historyBusy}
-          onClick={() => {
-            void loadHistory();
-            setQueueRevision((v) => v + 1);
-          }}
-        >
-          <RefreshCw size={15} />
-          {historyBusy ? '正在核对…' : '刷新记录'}
-        </button>
+        <div className="queue-actions">
+          <button
+            className="secondary"
+            disabled={historyBusy || !downloads.length}
+            onClick={() => void loadHistory(true)}
+          >
+            核验完整性
+          </button>
+          <button
+            className="secondary"
+            disabled={historyBusy}
+            onClick={() => {
+              void loadHistory();
+              setQueueRevision((v) => v + 1);
+            }}
+          >
+            <RefreshCw size={15} />
+            {historyBusy ? '正在核对…' : '刷新记录'}
+          </button>
+        </div>
       </div>
       <QueuePanel
         revision={queueRevision}
@@ -153,13 +162,6 @@ export function DownloadsPage({ model }: { model: PaperWorkspace }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button
-          className="secondary"
-          disabled={historyBusy || !downloads.length}
-          onClick={() => void loadHistory(true)}
-        >
-          核验完整性
-        </button>
       </div>
       {model.historyVerified && (
         <p className="quiet" role="status">
@@ -212,17 +214,20 @@ export function DownloadsPage({ model }: { model: PaperWorkspace }) {
                 );
               }}
             />
-            <Download size={22} />
-            <div>
-              <h3>{d.filename}</h3>
-              <p>{d.path}</p>
-              <details>
+            <div className="record-body">
+              <div className="record-title">
+                <h3>{d.filename}</h3>
+                <span className="download-status" data-status={d.status || 'available'}>
+                  {statusText(d.status)}
+                </span>
+              </div>
+              <p className="record-path" title={d.path}>
+                {d.path}
+              </p>
+              <details className="record-hash">
                 <summary>校验信息</summary>
                 <code>{d.sha256}</code>
               </details>
-              <span className="download-status" data-status={d.status || 'available'}>
-                {statusText(d.status)}
-              </span>
             </div>
             <div className="queue-actions">
               <button
@@ -238,6 +243,7 @@ export function DownloadsPage({ model }: { model: PaperWorkspace }) {
                   })
                 }
               >
+                <Eye size={14} />
                 预览
               </button>
               <button
@@ -246,14 +252,14 @@ export function DownloadsPage({ model }: { model: PaperWorkspace }) {
                 aria-label={'在 Finder 中显示 ' + d.filename}
                 onClick={() => void reveal(d.path)}
               >
-                在 Finder 中显示
+                <FolderOpen size={14} />
+                显示文件
               </button>
             </div>
           </article>
         ))
       ) : (
         <div className="empty">
-          <Download />
           <h2>
             {historyBusy
               ? '正在读取下载记录…'
@@ -261,7 +267,7 @@ export function DownloadsPage({ model }: { model: PaperWorkspace }) {
                 ? '下载记录读取失败，请刷新重试。'
                 : '还没有新的下载记录。'}
           </h2>
-          <button className="secondary" onClick={() => setPage('search')}>
+          <button className="primary" onClick={() => setPage('search')}>
             去找试卷
             <ArrowRight size={16} />
           </button>
