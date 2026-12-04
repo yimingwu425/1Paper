@@ -89,8 +89,8 @@ jobs:
             --target universal-apple-darwin \
             --bundles dmg \
             --config tauri.bundle.conf.json
-          lipo -info target/universal-apple-darwin/release/bundle/macos/1Paper.app/Contents/MacOS/cpaper-desktop
-          lipo -info target/universal-apple-darwin/release/bundle/macos/1Paper.app/Contents/Resources/runtime/bin/cpaper-core
+          lipo -info target/universal-apple-darwin/release/cpaper-desktop
+          lipo -info runtime/bin/cpaper-core
       - name: Collect macOS artifacts
         shell: bash
         run: |
@@ -109,6 +109,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
+      - name: Preserve LF line endings on Windows checkout
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
