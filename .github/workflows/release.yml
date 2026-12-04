@@ -1,0 +1,205 @@
+name: Release 1Paper (macOS Universal DMG & Windows)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.1.0); leave empty to build artifacts only'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-1paper-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Core & Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next-rust/web/package-lock.json
+      - name: Install Rust & dependencies
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          npm --prefix next-rust/web ci
+          cargo fetch --locked --manifest-path next-rust/core/Cargo.toml
+      - name: Validate icons
+        run: python3 next-rust/scripts/app-icons.py --check
+      - name: Run regressions and builds
+        run: bash next-rust/scripts/verify-cloud.sh
+
+  build-macos-universal:
+    name: Build macOS Universal (.dmg)
+    needs: verify
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next-rust/web/package-lock.json
+      - name: Setup Rust universal targets
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            next-rust/core -> target
+            next-rust/desktop -> target
+      - name: Build web UI
+        run: |
+          npm --prefix next-rust/web ci
+          npm --prefix next-rust/web run build
+      - name: Build universal cpaper-core sidecar
+        run: |
+          cargo build --locked --release --target aarch64-apple-darwin --manifest-path next-rust/core/Cargo.toml
+          cargo build --locked --release --target x86_64-apple-darwin --manifest-path next-rust/core/Cargo.toml
+          rm -rf next-rust/desktop/runtime
+          mkdir -p next-rust/desktop/runtime/bin next-rust/desktop/runtime/web
+          lipo -create \
+            next-rust/core/target/aarch64-apple-darwin/release/cpaper-core \
+            next-rust/core/target/x86_64-apple-darwin/release/cpaper-core \
+            -output next-rust/desktop/runtime/bin/cpaper-core
+          chmod +x next-rust/desktop/runtime/bin/cpaper-core
+          lipo -info next-rust/desktop/runtime/bin/cpaper-core
+          cp -R next-rust/web/dist next-rust/desktop/runtime/web/dist
+      - name: Test desktop crate
+        run: cargo test --locked --manifest-path next-rust/desktop/Cargo.toml
+      - name: Build macOS Universal DMG via Tauri
+        working-directory: next-rust/desktop
+        run: |
+          npx --yes @tauri-apps/cli@2 build \
+            --target universal-apple-darwin \
+            --bundles dmg \
+            --config tauri.bundle.conf.json
+          lipo -info target/universal-apple-darwin/release/bundle/macos/1Paper.app/Contents/MacOS/cpaper-desktop
+          lipo -info target/universal-apple-darwin/release/bundle/macos/1Paper.app/Contents/Resources/runtime/bin/cpaper-core
+      - name: Collect macOS artifacts
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          cp next-rust/desktop/target/universal-apple-darwin/release/bundle/dmg/*.dmg release-artifacts/
+          ls -lh release-artifacts/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 1paper-macos-universal
+          path: release-artifacts/*.dmg
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows x64 (.exe / .msi)
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next-rust/web/package-lock.json
+      - name: Setup Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            next-rust/core -> target
+            next-rust/desktop -> target
+      - name: Build web UI
+        run: |
+          npm --prefix next-rust/web ci
+          npm --prefix next-rust/web run build
+      - name: Test Rust crates on Windows
+        run: |
+          cargo test --locked --manifest-path next-rust/core/Cargo.toml
+          cargo test --locked --manifest-path next-rust/desktop/Cargo.toml
+      - name: Build and stage cpaper-core.exe
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path next-rust/core/Cargo.toml
+          if (Test-Path next-rust/desktop/runtime) { Remove-Item -Recurse -Force next-rust/desktop/runtime }
+          New-Item -ItemType Directory -Force -Path next-rust/desktop/runtime/bin, next-rust/desktop/runtime/web | Out-Null
+          Copy-Item next-rust/core/target/release/cpaper-core.exe next-rust/desktop/runtime/bin/cpaper-core.exe
+          Copy-Item -Recurse next-rust/web/dist next-rust/desktop/runtime/web/dist
+      - name: Build Windows installers via Tauri
+        working-directory: next-rust/desktop
+        run: |
+          npx --yes @tauri-apps/cli@2 build --bundles nsis,msi --config tauri.bundle.conf.json
+      - name: Collect Windows artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
+          Copy-Item next-rust/desktop/target/release/bundle/nsis/*.exe release-artifacts/
+          Copy-Item next-rust/desktop/target/release/bundle/msi/*.msi release-artifacts/
+          Get-ChildItem release-artifacts/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 1paper-windows-x64
+          path: |
+            release-artifacts/*.exe
+            release-artifacts/*.msi
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-macos-universal, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## 1Paper
+
+          本地优先的 CAIE 真题检索、阅读器与合并导出桌面工作台。
+
+          ### 下载说明 / Downloads
+          - **macOS (Apple Silicon & Intel Universal)**: `*_universal.dmg`（内含 `arm64 + x86_64` 双架构桌面端与 `cpaper-core` 核心）
+          - **Windows (x64)**: `*_x64-setup.exe`（NSIS 安装包）或 `*_x64_*.msi`（MSI 安装包）
+          - **校验文件**: `SHA256SUMS.txt`
+
+          ### 安装提示
+          - **macOS 首次打开**：当前版本尚未经过 Apple Developer ID 公证，首次打开如提示“无法验证开发者”，请在核对 `SHA256SUMS.txt` 后，于「系统设置 → 隐私与安全性」点击「仍要打开」，或右键应用选择「打开」。
+          - **Windows 首次打开**：如弹出 Microsoft Defender SmartScreen 提示，核对哈希后点击「更多信息 → 仍要运行」即可。
+          - **与 1Question 协作**：可在「下载管理」勾选已保存原件并点击「导出至 1Question 文件夹」，两端数据完全独立隔离。
+          EOF
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG_NAME" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG_NAME" dist/* \
+              --title "1Paper $TAG_NAME" \
+              --notes-file release-notes.md \
+              --repo "$GITHUB_REPOSITORY"
+          fi

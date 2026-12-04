@@ -428,6 +428,7 @@ it('opens local PDFs and submits merge-print even with FrankCIE unavailable', as
     if (path === '/api/catalog/subjects') return response({ error: 'FrankCIE 离线' }, 502);
     if (path === '/api/library/local') return response({ source: 'local', groups: [localGroup] });
     if (path === '/api/preview/local~9709_s23_qp_12.pdf') return pdf();
+    if (path === '/api/exports/merge-save') return new Response(null, { status: 404 });
     if (path === '/api/exports/merge') {
       expect(init?.method).toBe('POST');
       expect(JSON.parse(String(init?.body))).toEqual({
@@ -454,4 +455,138 @@ it('opens local PDFs and submits merge-print even with FrankCIE unavailable', as
   } finally {
     anchor.mockRestore();
   }
+});
+
+it('removes a confirmed local file and its merge selection only after DELETE succeeds', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  const name = localGroup.files[0].filename;
+  let attempts = 0;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (url === '/api/library/local') return response({ groups: [localGroup] });
+    if (url === '/api/library/local/' + name && init?.method === 'DELETE') {
+      return ++attempts === 1 ? response({ error: '文件占用' }, 409) : response({ deleted: name });
+    }
+    return baseline(url);
+  });
+  try {
+    render(<App />);
+    await screen.findByText('数学');
+    openLocalLibrary();
+    const remove = await screen.findByRole('button', { name: '移除 ' + name });
+    fireEvent.click(screen.getByLabelText('选择 ' + name));
+    fireEvent.click(remove);
+    expect(attempts).toBe(0);
+    fireEvent.click(remove);
+    await screen.findByText('文件占用');
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.queryByRole('button', { name: '移除 ' + name })).toBeNull());
+    expect(screen.getByRole('button', { name: '合卷导出 PDF（0）' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it('filters downloads, verifies files, opens Finder and shows queue history without duplicate initial reads', async () => {
+  const filename = '9709_s23_ms_12.pdf',
+    path = '/test/' + filename;
+  const record = { filename, path, id: filename, sha256: 'hash', status: 'available' };
+  vi.mocked(fetch).mockImplementation(async (url) => {
+    if (url === '/api/exports/question-folder')
+      return response({
+        path: '/test/export',
+        count: 1,
+        paired_count: 0,
+        warnings: ['缺少对应 QP'],
+      });
+    if (url === '/api/preferences/open-directory') return response({ opened: true });
+    if (url === '/api/downloads') return response({ downloads: [record] });
+    if (url === '/api/downloads?verify=true')
+      return response({ downloads: [{ ...record, status: 'changed' }] });
+    const job = {
+      id: 'J1',
+      status: 'completed',
+      total: 1,
+      completed: 1,
+      failed: 0,
+      cancelled: 0,
+      items: [],
+    };
+    if (url === '/api/jobs') return response({ job });
+    if (url === '/api/jobs/history') return response({ jobs: [job] });
+    if (url === '/api/legacy/history') return response({ history: [] });
+    return baseline(url);
+  });
+  history.replaceState(null, '', '/#/downloads');
+  render(<App />);
+  await screen.findByText(filename);
+  await screen.findByText('已完成');
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/downloads')).toHaveLength(1);
+  const filter = screen.getByRole('searchbox');
+  fireEvent.change(filter, { target: { value: 'Physics' } });
+  expect(screen.queryByText(filename)).toBeNull();
+  fireEvent.change(filter, { target: { value: '数学' } });
+  fireEvent.click(await screen.findByLabelText('在 Finder 中显示 ' + filename));
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/downloads/open-file',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ path }) }),
+  );
+  fireEvent.click(screen.getByLabelText('合卷选择 ' + filename));
+  expect(screen.getByRole('button', { name: '合卷导出 PDF（1）' })).toHaveProperty(
+    'disabled',
+    false,
+  );
+  fireEvent.click(screen.getByText('导出至 1Question 文件夹'));
+  await screen.findByText('/test/export');
+  expect(screen.getByText('缺少对应 QP')).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/exports/question-folder',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ filenames: [filename] }) }),
+  );
+  fireEvent.click(screen.getByText('在 Finder 中打开'));
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/preferences/open-directory',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ path: '/test/export' }) }),
+  );
+  fireEvent.click(screen.getByText('核验完整性'));
+  await screen.findByText('本地文件与原校验值不一致');
+  expect(screen.queryByText('导出至 1Question 文件夹')).toBeNull();
+  expect(screen.getByLabelText('预览 ' + filename)).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: '合卷导出 PDF（0）' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  fireEvent.click(screen.getByText('队列历史'));
+  await screen.findByText('J1');
+});
+
+it('keeps the exact preview failure and retry inside the dialog, then opens the downloaded PDF', async () => {
+  const filename = '9709_s23_ms_12.pdf';
+  let tries = 0;
+  vi.stubGlobal(
+    'URL',
+    Object.assign(class extends URL {}, {
+      createObjectURL: () => 'blob:retried',
+      revokeObjectURL: vi.fn(),
+    }),
+  );
+  vi.mocked(fetch).mockImplementation(async (url) => {
+    if (url === '/api/downloads')
+      return response({
+        downloads: [{ id: filename, filename, path: '/test/' + filename, status: 'available' }],
+      });
+    if (url === '/api/preview/' + filename)
+      return ++tries === 1 ? response({ error: '原卷读取超时' }, 502) : new Response('%PDF-');
+    return baseline(url);
+  });
+  history.replaceState(null, '', '/#/downloads');
+  render(<App />);
+  fireEvent.click(await screen.findByLabelText('预览 ' + filename));
+  const error = await screen.findByText('原卷读取超时');
+  expect(error.closest('[role=dialog]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重试预览' }));
+  expect((await screen.findByTitle(filename)).getAttribute('src')).toBe('blob:retried');
+  expect(tries).toBe(2);
 });

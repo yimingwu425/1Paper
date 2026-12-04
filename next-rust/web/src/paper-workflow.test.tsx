@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { PaperFile } from './api';
 import { PaperMatrix } from './PaperMatrix';
@@ -102,4 +102,71 @@ it('uses same-season lookup after local matching and never replaces the main QP 
     endpoint,
     endpoint + '?lookup=true',
   ]);
+});
+
+it('downloads the merge-save URL without requesting a blob or repeating failed export requests', async () => {
+  const { MergePrint } = await import('./MergePrint');
+  const requests = vi
+    .fn()
+    .mockResolvedValueOnce(json({ download_url: '/api/exports/merge/123' }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: '合卷不可用' }), { status: 500 }));
+  vi.stubGlobal('fetch', requests);
+  const anchors: string[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    anchors.push(this.pathname);
+  });
+  try {
+    render(<MergePrint filenames={['a.pdf']} />);
+    const button = screen.getByRole('button', { name: '合卷导出 PDF（1）' });
+    fireEvent.click(button);
+    await waitFor(() => expect(anchors).toEqual(['/api/exports/merge/123']));
+    fireEvent.click(button);
+    await screen.findByText('合卷不可用');
+    expect(requests.mock.calls.map(([url]) => url)).toEqual([
+      '/api/exports/merge-save',
+      '/api/exports/merge-save',
+    ]);
+  } finally {
+    click.mockRestore();
+  }
+});
+
+it('keeps supplementary kinds and 0x papers in a distinct cell and scrolls to its variants', async () => {
+  const extra = ['ci', 'in', 'ir', 'sr'];
+  const groups = [
+    { id: 'main', number: '22', files: ['qp', ...extra].map((k) => pdf(k + '.pdf', k)) },
+    { id: 'zero', number: '02', files: [pdf('zero.pdf', 'ms')] },
+    { id: 'gt', number: '', files: [pdf('gt.pdf', 'gt')] },
+  ];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json({ rows: [{ year: 2025, season: 'Jun', status: 'available', groups }] })),
+  );
+  const scroll = vi.fn();
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scroll,
+  });
+  const download = vi.fn();
+  try {
+    render(
+      <PaperMatrix
+        subject={{ code: '9702', name: 'Physics' }}
+        onPreview={vi.fn()}
+        onDownload={download}
+        busy={false}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '2025 Jun 附加 MS CI IN IR SR' }));
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+    fireEvent.click(screen.getByRole('button', { name: '下载本格全部原件' }));
+    expect(download).toHaveBeenCalledWith([...extra.map((k) => k + '.pdf'), 'zero.pdf']);
+    expect(screen.getByRole('button', { name: '2025 Jun Paper 2 QP' })).toBeTruthy();
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
 });

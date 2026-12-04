@@ -11,7 +11,7 @@ import {
   Star,
 } from 'lucide-react';
 import { fileLabel } from './api';
-import { LocalLibrary } from './LocalLibrary';
+import { LocalLibrary, RemoveLocalFile } from './LocalLibrary';
 import { SubjectSearch } from './SubjectSearch';
 import { InfoTip } from './InfoTip';
 import type { PaperWorkspace } from './usePaperWorkspace';
@@ -55,6 +55,21 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
     }
   }, [showingLocal, activeSubject]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        const input = document.getElementById('paper-subject-query') as HTMLInputElement | null;
+        if (input) {
+          event.preventDefault();
+          input.focus();
+          input.select();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   function leaveLocalLibrary() {
     restoreFocus.current = true;
     invalidateInputs();
@@ -74,6 +89,7 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
         <strong>我的常用科目</strong>
         {shortcuts.map((subject) => (
           <button
+            className="secondary"
             key={subject.code}
             onClick={() => {
               invalidateInputs();
@@ -134,7 +150,11 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
               </button>
             </div>
           </details>
-          {favoritesError && <p role="alert">{favoritesError}</p>}
+          {favoritesError && (
+            <p className="precheck-error" role="alert">
+              {favoritesError}
+            </p>
+          )}
         </div>
       )}
       {activeSubject && !precise && (!result || showingLocal) && (
@@ -264,7 +284,7 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
                         }}
                       />
                       <button
-                        className="file-preview"
+                        className="secondary file-preview"
                         aria-label={'预览' + fileLabel(f.kind) + ' ' + f.filename}
                         title={f.filename}
                         onClick={() => {
@@ -276,6 +296,12 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
                         {fileLabel(f.kind)}
                         <ArrowUpRight size={14} />
                       </button>
+                      {showingLocal && (
+                        <RemoveLocalFile
+                          name={f.filename}
+                          onRemoved={() => model.removeLocalResult(f)}
+                        />
+                      )}
                       <button
                         className="icon-button"
                         disabled={!!busy}

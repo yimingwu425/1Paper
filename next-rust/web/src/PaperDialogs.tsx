@@ -117,7 +117,14 @@ export function PaperDialogs({ model }: { model: PaperWorkspace }) {
             ) : (
               <div className="empty">
                 <h2>原卷暂未加载。</h2>
-                <p>返回结果后可重试。具体错误显示在主页面。</p>
+                {model.previewError && (
+                  <p className="precheck-error" role="alert">
+                    {model.previewError}
+                  </p>
+                )}
+                <button className="secondary" onClick={model.retryPreview}>
+                  重试预览
+                </button>
               </div>
             )}
             <div className="preview-footer">

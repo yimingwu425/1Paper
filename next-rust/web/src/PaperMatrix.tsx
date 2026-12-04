@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { request, type PaperFile, type SearchResult, type Subject } from './api';
 type Group = SearchResult['groups'][number];
 type Row = {
@@ -8,18 +8,28 @@ type Row = {
   groups: Group[];
   error?: string | null;
 };
-const columns = ['1', '2', '3', '4', '5', '6', 'GT/ER'];
-function cells(row: Row, column: string) {
-  return row.groups.filter((group) =>
-    column === 'GT/ER'
-      ? group.files.some((f) => ['gt', 'er'].includes(f.kind))
-      : /^[1-6][0-9]?$/.test(group.number) && group.number[0] === column,
-  );
-}
+const columns = ['1', '2', '3', '4', '5', '6', '附加', 'GT/ER'];
+const title = (col: string) => (/^\d$/.test(col) ? 'Paper ' + col : col);
+const kindsFor = (col: string) =>
+  col === 'GT/ER'
+    ? ['gt', 'er']
+    : col === '附加'
+      ? ['qp', 'ms', 'ci', 'in', 'ir', 'sr']
+      : ['qp', 'ms'];
 function files(groups: Group[], column: string) {
   return groups.flatMap((g) =>
-    g.files.filter((f) => (column === 'GT/ER' ? ['gt', 'er'] : ['qp', 'ms']).includes(f.kind)),
+    g.files.filter((f) => {
+      const col = ['gt', 'er'].includes(f.kind)
+        ? 'GT/ER'
+        : ['qp', 'ms'].includes(f.kind) && /^[1-6][0-9]?$/.test(g.number)
+          ? g.number[0]
+          : '附加';
+      return column === col;
+    }),
   );
+}
+function cells(row: Row, column: string) {
+  return row.groups.filter((g) => files([g], column).length);
 }
 export function PaperMatrix({
   subject,
@@ -51,6 +61,10 @@ export function PaperMatrix({
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<{ row: Row; column: string } | null>(null);
+  const variants = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) variants.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [selected]);
   useEffect(() => {
     const signal = new AbortController();
     setRows(null);
@@ -122,6 +136,7 @@ export function PaperMatrix({
           />
         </label>
         <button
+          className="secondary"
           type="submit"
           disabled={!validRange || (Number(from) === range.from && Number(to) === range.to)}
         >
@@ -135,7 +150,7 @@ export function PaperMatrix({
         </p>
       )}
       {error && (
-        <p role="alert">
+        <p className="precheck-error" role="alert">
           {error}。{' '}
           <button type="button" className="text-button" onClick={() => setRetry((n) => n + 1)}>
             重试矩阵
@@ -153,7 +168,8 @@ export function PaperMatrix({
                   {columns.map((col) => (
                     <th key={col} scope="col">
                       <button
-                        aria-label={`批选 ${col === 'GT/ER' ? col : 'Paper ' + col}`}
+                        className="secondary"
+                        aria-label={`批选 ${title(col)}`}
                         aria-expanded={bulk === col}
                         disabled={!columnFiles(col).length}
                         onClick={() => {
@@ -161,10 +177,10 @@ export function PaperMatrix({
                           setBulk(bulk === col ? null : col);
                           setBulkFrom(String(range.from));
                           setBulkTo(String(range.to));
-                          setKinds(col === 'GT/ER' ? ['gt', 'er'] : ['qp', 'ms']);
+                          setKinds(kindsFor(col));
                         }}
                       >
-                        {col === 'GT/ER' ? col : 'Paper ' + col}
+                        {title(col)}
                       </button>
                     </th>
                   ))}
@@ -178,14 +194,15 @@ export function PaperMatrix({
                     </th>
                     {columns.map((col) => {
                       const available = files(cells(row, col), col);
-                      const badges = ['qp', 'ms', 'gt', 'er']
+                      const badges = kindsFor(col)
                         .filter((kind) => available.some((file) => file.kind === kind))
                         .map((kind) => kind.toUpperCase());
                       return (
                         <td key={col}>
                           {available.length ? (
                             <button
-                              aria-label={`${row.year} ${row.season} ${col === 'GT/ER' ? col : 'Paper ' + col} ${badges.join(' ')}`}
+                              className="secondary"
+                              aria-label={`${row.year} ${row.season} ${title(col)} ${badges.join(' ')}`}
                               aria-pressed={selected?.row === row && selected?.column === col}
                               onClick={() => {
                                 setBulk(null);
@@ -211,7 +228,7 @@ export function PaperMatrix({
           </div>
           {bulk && (
             <fieldset className="matrix-bulk">
-              <legend>{bulk === 'GT/ER' ? bulk : 'Paper ' + bulk} · 批量选取</legend>
+              <legend>{title(bulk)} · 批量选取</legend>
               <label>
                 批选起始年{' '}
                 <select value={bulkFrom} onChange={(e) => setBulkFrom(e.target.value)}>
@@ -232,7 +249,7 @@ export function PaperMatrix({
                   )}
                 </select>
               </label>
-              {(bulk === 'GT/ER' ? ['gt', 'er'] : ['qp', 'ms']).map((kind) => (
+              {kindsFor(bulk).map((kind) => (
                 <label className="check-label" key={kind}>
                   <input
                     type="checkbox"
@@ -265,10 +282,9 @@ export function PaperMatrix({
             </fieldset>
           )}
           {selected && (
-            <div className="matrix-variants">
+            <div ref={variants} className="matrix-variants">
               <h3>
-                {selected.row.year} {selected.row.season} ·{' '}
-                {selected.column === 'GT/ER' ? selected.column : 'Paper ' + selected.column}
+                {selected.row.year} {selected.row.season} · {title(selected.column)}
               </h3>
               <ul>
                 {cells(selected.row, selected.column).map((g) => (
@@ -276,8 +292,11 @@ export function PaperMatrix({
                     <b>{g.number || '考季资料'}</b>
                     {files([g], selected.column).map((f) => (
                       <span key={f.id}>
-                        <button onClick={() => onPreview(f)}>{f.kind.toUpperCase()} 预览</button>
+                        <button className="secondary" onClick={() => onPreview(f)}>
+                          {f.kind.toUpperCase()} 预览
+                        </button>
                         <button
+                          className="secondary"
                           disabled={busy}
                           onClick={() => onDownload([f.id])}
                           aria-label={`下载 ${f.filename}`}

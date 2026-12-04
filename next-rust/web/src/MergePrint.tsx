@@ -9,21 +9,34 @@ export function MergePrint({ filenames }: { filenames: string[] }) {
     setBusy(true);
     setError('');
     try {
-      const response = await fetch('/api/exports/merge', {
+      const init = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ filenames, order }),
-      });
+      };
+      let response = await fetch('/api/exports/merge-save', init);
+      const legacy = response.status === 404;
+      if (legacy) response = await fetch('/api/exports/merge', init);
       if (!response.ok) {
         const detail = await response.json();
         throw new Error(detail.error || '合卷失败');
       }
-      const url = URL.createObjectURL(await response.blob());
+      const url = legacy
+        ? URL.createObjectURL(await response.blob())
+        : (await response.json()).download_url;
+      if (
+        !legacy &&
+        (typeof url !== 'string' ||
+          !url.startsWith('/') ||
+          new URL(url, location.href).origin !== location.origin)
+      ) {
+        throw new Error('服务未返回有效的下载地址');
+      }
       const link = document.createElement('a');
       link.href = url;
       link.download = '1Paper_Merged.pdf';
       link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      if (legacy) setTimeout(() => URL.revokeObjectURL(url), 15000);
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -47,7 +60,11 @@ export function MergePrint({ filenames }: { filenames: string[] }) {
         <FileStack size={16} /> {busy ? '正在合卷…' : `合卷导出 PDF（${filenames.length}）`}
       </button>
       {filenames.length > 100 && <p>每次最多合并 100 份原件。</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="precheck-error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

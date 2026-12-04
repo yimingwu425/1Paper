@@ -45,6 +45,31 @@ fn matching_paper(name: &str, subject: &str, session: &str) -> Option<Paper> {
         logical_path: None,
     })
 }
+// Both subject and session listings use the same FrankCIE host.
+static HOST_RETRY: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+fn listing_transport_error(e: reqwest::Error) -> ErrApi {
+    if e.is_connect() || e.is_timeout() {
+        *HOST_RETRY.lock().unwrap() =
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(20));
+    }
+    upstream("FrankCIE 网络请求失败")
+}
+pub(super) async fn provider_request(
+    request: reqwest::RequestBuilder,
+) -> Result<reqwest::Response, ErrApi> {
+    if HOST_RETRY
+        .lock()
+        .unwrap()
+        .is_some_and(|until| until > std::time::Instant::now())
+    {
+        return Err(upstream("FrankCIE 暂时离线，请稍后重试"));
+    }
+    request
+        .timeout(std::time::Duration::from_secs(8))
+        .send()
+        .await
+        .map_err(listing_transport_error)
+}
 pub(super) async fn provider_text(response: reqwest::Response) -> Result<String, ErrApi> {
     let status = response.status();
     if !status.is_success() {
@@ -59,7 +84,7 @@ pub(super) async fn provider_text(response: reqwest::Response) -> Result<String,
     let mut stream = response.bytes_stream();
     let mut bytes = vec![];
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| upstream("题源响应读取失败"))?;
+        let chunk = chunk.map_err(listing_transport_error)?;
         if bytes.len() + chunk.len() > 4 * 1024 * 1024 {
             return Err(upstream("题源响应超过4MiB"));
         }
@@ -83,17 +108,16 @@ pub(super) async fn provider_text(response: reqwest::Response) -> Result<String,
 }
 async fn frankcie(app: &App, q: &Search) -> Result<Vec<Paper>, ErrApi> {
     let (season, prefix) = query_parts(q)?;
-    let response = app
-        .client
-        .post("https://cie.fraft.cn/obj/Common/Fetch/renum")
-        .form(&[
-            ("subject", q.subject.clone()),
-            ("year", q.year.to_string()),
-            ("season", season.into()),
-        ])
-        .send()
-        .await
-        .map_err(|_| upstream("FrankCIE请求失败"))?;
+    let response = provider_request(
+        app.client
+            .post("https://cie.fraft.cn/obj/Common/Fetch/renum")
+            .form(&[
+                ("subject", q.subject.clone()),
+                ("year", q.year.to_string()),
+                ("season", season.into()),
+            ]),
+    )
+    .await?;
     let v: Value = serde_json::from_str(&provider_text(response).await?)
         .map_err(|_| upstream("FrankCIE响应不是有效JSON"))?;
     if !v.get("rows").is_some_and(Value::is_array) {
@@ -420,4 +444,22 @@ mod tests {
         );
         tokio::fs::remove_dir_all(root).await.unwrap();
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn listing_connection_failure_backs_off_across_queries() {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let first = provider_request(client.get(format!("http://{addr}/first")))
+        .await
+        .unwrap_err();
+    assert!(message(&first.1 .0).contains("网络请求失败"));
+    let next = provider_request(client.get(format!("http://{addr}/another")))
+        .await
+        .unwrap_err();
+    assert!(message(&next.1 .0).contains("暂时离线"));
+    *HOST_RETRY.lock().unwrap() = None;
 }

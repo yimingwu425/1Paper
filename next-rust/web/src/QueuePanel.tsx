@@ -27,7 +27,7 @@ type Job = {
   cooldown_until_ms?: number | null;
   waiting_reason?: string | null;
 };
-const label = (s: string) =>
+export const jobStatusLabel = (s: string) =>
   ({
     waiting: '等待请求额度',
     queued: '等待下载',
@@ -54,7 +54,7 @@ export function QueuePanel({
   showRefresh?: boolean;
   onSettled?: () => void;
 }) {
-  const [job, setJob] = useState<Job | null>(null),
+  const [job, setJob] = useState<Job | null | undefined>(undefined),
     [error, setError] = useState(''),
     [action, setAction] = useState('');
   const mounted = useRef(true),
@@ -151,18 +151,20 @@ export function QueuePanel({
       if (mounted.current) setAction('');
     }
   }
-  const settled = useRef('');
+  const settled = useRef<string | undefined>(undefined);
   const settledListener = useRef(onSettled);
   settledListener.current = onSettled;
   useEffect(() => {
+    if (job === undefined) return;
     if (!job || active(job.status)) {
       settled.current = '';
       return;
     }
     const key = `${job.id}:${job.status}:${job.completed}:${job.failed}`;
     if (settled.current !== key) {
+      const initial = settled.current === undefined;
       settled.current = key;
-      settledListener.current?.();
+      if (!initial) settledListener.current?.();
     }
   }, [job]);
   if (!job && !error) return null;
@@ -186,7 +188,7 @@ export function QueuePanel({
         <>
           <div className="queue-overview">
             <div>
-              <strong>{label(job.status)}</strong>
+              <strong>{jobStatusLabel(job.status)}</strong>
               <p>
                 {job.completed} / {job.total} 份成功 · {job.failed} 份失败 · {job.cancelled} 份取消
                 {job.interrupted ? ` · ${job.interrupted} 份中断` : null}
@@ -252,7 +254,7 @@ export function QueuePanel({
                   {i.error && <p className="precheck-error">{i.error}</p>}
                 </div>
                 <span>
-                  {i.reused_existing ? '已存在（校验通过，跳过下载）' : label(i.status)}
+                  {i.reused_existing ? '已存在（校验通过，跳过下载）' : jobStatusLabel(i.status)}
                   <small>
                     {bytes(i.downloaded_bytes || 0)}
                     {i.total_bytes ? ' / ' + bytes(i.total_bytes) : ''}

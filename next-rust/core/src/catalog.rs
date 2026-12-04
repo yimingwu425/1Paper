@@ -49,10 +49,7 @@ pub(super) fn subject_request(client: &reqwest::Client) -> reqwest::RequestBuild
         .body("")
 }
 async fn frankcie_subjects(app: &App) -> Result<Vec<Subject>, ErrApi> {
-    let response = subject_request(&app.client)
-        .send()
-        .await
-        .map_err(|_| upstream("科目目录请求失败"))?;
+    let response = provider_request(subject_request(&app.client)).await?;
     let raw: Value = serde_json::from_str(&provider_text(response).await?)
         .map_err(|_| upstream("科目目录JSON无效"))?;
     Ok(parse_subjects(&raw))

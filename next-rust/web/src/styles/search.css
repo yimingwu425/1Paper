@@ -357,3 +357,18 @@
   flex-wrap: wrap;
   gap: var(--s2);
 }
+
+.local-library input[type='file'] {
+  max-inline-size: 100%;
+  margin-inline-end: 0;
+}
+.local-library input::file-selector-button {
+  min-block-size: var(--pd-action-height);
+  padding-inline: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--pd-radius-input);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}

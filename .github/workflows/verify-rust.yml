@@ -1,7 +1,7 @@
 name: Verify Rust continuation
 on:
   push:
-    branches: ['cloud/preserve-rust-*', 'work/1paper-redesign-*']
+    branches: [main, 'cloud/preserve-rust-*', 'work/1paper-redesign-*']
   pull_request:
   workflow_dispatch:
 permissions:

@@ -119,3 +119,106 @@ pub(super) async fn library(State(app): State<App>) -> Result<Json<Value>, ErrAp
     }
     Ok(Json(json!({"source":"local","groups":groups(files)})))
 }
+
+pub(super) async fn delete(
+    State(app): State<App>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ErrApi> {
+    check_origin(&headers)?;
+    parse(&name).ok_or_else(|| bad("文件名不符合 CAIE 规范"))?;
+    let _guard = app.io.lock().await;
+    let mut rows = index(&app).await?;
+    let paper = rows
+        .remove(&name)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "本地题库没有此文件"))?;
+    write_control(&app.root.join(".local-library-v1.json"), &rows).await?;
+    app.files.lock().await.remove(&paper.id);
+    if !rows.values().any(|p| p.source_url == paper.source_url) {
+        let path = app
+            .root
+            .join(format!(".local-{}.pdf", digest(&paper).unwrap()));
+        match tokio::fs::remove_file(path).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(upstream(e)),
+            _ => {}
+        }
+    }
+    Ok(Json(json!({"deleted":name})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn upload_dedup_merge_search_and_delete_shared_blob() {
+        let root = std::env::temp_dir().join(format!("1paper-library-{}", rand::random::<u64>()));
+        let app = App {
+            root: root.clone(),
+            client: source_client(),
+            io: Default::default(),
+            files: Default::default(),
+            queue: Default::default(),
+        };
+        let qp = "9709_s23_qp_12.pdf";
+        let ms = "9709_s23_ms_12.pdf";
+        let gt = "9709_s23_gt.pdf";
+        let body = axum::body::Bytes::from_static(b"%PDF-1.7\ntest\n%%EOF");
+        for (name, duplicate) in [(qp, false), (qp, true), (ms, false)] {
+            let Json(res) = upload(
+                State(app.clone()),
+                Path(name.into()),
+                HeaderMap::new(),
+                body.clone(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(res["duplicate"], duplicate);
+        }
+        assert_eq!(list(&app).await.unwrap().len(), 2);
+        let entries = [qp,gt].map(|name|json!({"filename":name,"id":name,"kind":parse(name).unwrap().2,
+            "source_url":format!("https://cie.fraft.cn/obj/Common/Fetch/redir/{name}"),"source":"frankcie"}));
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        write_control(
+            &root.join(".listing-v1-frankcie-9709-2023-Jun.json"),
+            &json!({"saved":now,"entries":entries}),
+        )
+        .await
+        .unwrap();
+        let Json(res) = search_papers(
+            &app,
+            &Search {
+                subject: "9709".into(),
+                year: 2023,
+                season: "Jun".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let files: Vec<_> = res["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["files"].as_array().unwrap())
+            .collect();
+        assert_eq!(files.len(), 3);
+        assert!(files
+            .iter()
+            .any(|f| f["filename"] == qp && f["source"] == "local"));
+        assert!(files
+            .iter()
+            .any(|f| f["filename"] == gt && f["source"] == "frankcie"));
+        let blob = root.join(format!(".local-{:x}.pdf", Sha256::digest(&body)));
+        for (name, remaining) in [(qp, true), (ms, false)] {
+            let Json(_) = delete(State(app.clone()), Path(name.into()), HeaderMap::new())
+                .await
+                .unwrap();
+            assert_eq!(blob.exists(), remaining);
+            assert!(lookup(&app, &paper_id(name)).await.is_err());
+        }
+        assert!(list(&app).await.unwrap().is_empty());
+        tokio::fs::remove_dir_all(root).await.unwrap();
+    }
+}

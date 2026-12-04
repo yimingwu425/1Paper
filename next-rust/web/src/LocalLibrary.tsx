@@ -76,3 +76,39 @@ export function LocalLibrary({ onOpen }: { onOpen: (r: SearchResult) => void }) 
     </details>
   );
 }
+
+export function RemoveLocalFile({ name, onRemoved }: { name: string; onRemoved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function remove() {
+    if (!window.confirm('从本地题库移除 ' + name + '？')) return;
+    setBusy(true);
+    setError('');
+    try {
+      await request('/api/library/local/' + encodeURIComponent(name), { method: 'DELETE' });
+      onRemoved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="text-button"
+        disabled={busy}
+        aria-label={'移除 ' + name}
+        onClick={() => void remove()}
+      >
+        {busy ? '正在移除…' : '移除'}
+      </button>
+      {error && (
+        <span className="precheck-error" role="alert">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}

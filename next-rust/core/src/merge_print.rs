@@ -46,6 +46,7 @@ async fn bytes(app: &App, local: &[Paper], filename: &str) -> Result<Vec<u8>, Er
     let hash = record["sha256"]
         .as_str()
         .ok_or_else(|| bad("下载校验和缺失"))?;
+    recorded_regular_file(&app.root, &path).await?;
     if verified_pdf_at(&path, hash).await.is_none() {
         return Err(err(
             StatusCode::CONFLICT,
@@ -58,6 +59,72 @@ async fn bytes(app: &App, local: &[Paper], filename: &str) -> Result<Vec<u8>, Er
     }
     Ok(b)
 }
+#[derive(Deserialize)]
+pub(super) struct FolderRequest {
+    filenames: Vec<String>,
+}
+
+pub(super) async fn question_folder(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(req): Json<FolderRequest>,
+) -> Result<Json<Value>, ErrApi> {
+    check_origin(&headers)?;
+    if !(1..=100).contains(&req.filenames.len())
+        || req.filenames.iter().any(|n| parse(n).is_none())
+        || req.filenames.iter().collect::<HashSet<_>>().len() != req.filenames.len()
+    {
+        return Err(bad("请选择 1–100 份不重复的本地试卷"));
+    }
+    let local = local_library::list(&app).await?;
+    let root = tokio::fs::canonicalize(read_settings(&app).await?.download_dir)
+        .await
+        .map_err(upstream)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(upstream)?
+        .as_nanos();
+    let folder = root.join(format!("1Question-导入包-{stamp}"));
+    tokio::fs::create_dir(&folder).await.map_err(upstream)?;
+    let result = async {
+        let mut pairs = BTreeMap::new();
+        for name in &req.filenames {
+            // The Downloads selection identifies the recorded copy when a library namesake exists.
+            let record = app.root.join(format!("{name}.download.json"));
+            let source = match tokio::fs::symlink_metadata(record).await {
+                Ok(_) => &[][..],
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => &local[..],
+                Err(e) => return Err(upstream(e)),
+            };
+            let data = bytes(&app, source, name).await?;
+            use tokio::io::AsyncWriteExt;
+            let mut out = tokio::fs::OpenOptions::new().create_new(true).write(true).open(folder.join(name)).await.map_err(upstream)?;
+            out.write_all(&data).await.map_err(upstream)?;
+            out.flush().await.map_err(upstream)?;
+            let (subject, session, kind, variant) = parse(name).unwrap();
+            if matches!(kind.as_str(), "qp" | "ms") {
+                let pair = pairs.entry((subject,session,variant)).or_insert((None,None));
+                if kind == "qp" {pair.0 = Some(name)} else {pair.1 = Some(name)}
+            }
+        }
+        let mut warnings = vec![];
+        let mut paired_count = 0;
+        for pair in pairs.into_values() {
+            match pair {
+                (Some(_), Some(_)) => paired_count += 1,
+                (Some(n), None) => warnings.push(format!("{n} 缺少对应 MS")),
+                (None, Some(n)) => warnings.push(format!("{n} 缺少对应 QP")),
+                _ => unreachable!(),
+            }
+        }
+        Ok(Json(json!({"path":folder,"count":req.filenames.len(),"paired_count":paired_count,"warnings":warnings})))
+    }.await;
+    if result.is_err() {
+        tokio::fs::remove_dir_all(folder).await.map_err(upstream)?;
+    }
+    result
+}
+
 // Flatten each page's inherited geometry/resources before grafting it into
 // the new Pages tree. Content streams stay vector; bookmarks point to actual first pages.
 fn flatten(doc: &Document, id: ObjectId) -> lopdf::Result<lopdf::Dictionary> {
@@ -128,12 +195,7 @@ fn build(inputs: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>, String> {
     out.save_to(&mut result).map_err(|e| e.to_string())?;
     Ok(result)
 }
-pub(super) async fn merge(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Json(mut request): Json<MergeRequest>,
-) -> Result<impl IntoResponse, ErrApi> {
-    check_origin(&headers)?;
+async fn merged_bytes(app: &App, mut request: MergeRequest) -> Result<Vec<u8>, ErrApi> {
     let qp_first = match request.order.as_str() {
         "interleaved" => false,
         "qp_first" => true,
@@ -163,17 +225,20 @@ pub(super) async fn merge(
         .await
         .map_err(upstream)?
         .map_err(bad)?;
-    Ok((
+    Ok(bytes)
+}
+fn attachment(bytes: axum::body::Bytes) -> impl IntoResponse {
+    (
         [
             ("content-type", "application/pdf"),
             (
                 "content-disposition",
-                "attachment; filename=1Paper_Merged.pdf",
+                "attachment; filename=\"1Paper_Merged.pdf\"",
             ),
             ("cache-control", "no-store"),
         ],
         bytes,
-    ))
+    )
 }
 
 #[cfg(test)]
@@ -198,6 +263,118 @@ mod tests {
         let mut out = Vec::new();
         doc.save_to(&mut out).unwrap();
         out
+    }
+    #[tokio::test]
+    async fn folder_export_pairs_preserves_files_and_cleans_up_on_failure() {
+        let app = App {
+            root: std::env::temp_dir().join(format!("1paper-folder-{}", rand::random::<u64>())),
+            client: source_client(),
+            io: Default::default(),
+            files: Default::default(),
+            queue: Default::default(),
+        };
+        let names = [
+            "9709_s23_qp_12.pdf",
+            "9709_s23_ms_12.pdf",
+            "9709_w23_ms_12.pdf",
+        ];
+        for name in names {
+            let _ = local_library::upload(
+                State(app.clone()),
+                Path(name.into()),
+                HeaderMap::new(),
+                fixture(name).into(),
+            )
+            .await
+            .unwrap();
+        }
+        let export = |names: Vec<&str>| {
+            question_folder(
+                State(app.clone()),
+                HeaderMap::new(),
+                Json(FolderRequest {
+                    filenames: names.into_iter().map(String::from).collect(),
+                }),
+            )
+        };
+        let Json(result) = export(names.to_vec()).await.unwrap();
+        assert_eq!(result["paired_count"], 1);
+        assert_eq!(result["count"], 3);
+        assert_eq!(
+            result["warnings"],
+            json!(["9709_w23_ms_12.pdf 缺少对应 QP"])
+        );
+        let folder = std::path::Path::new(result["path"].as_str().unwrap());
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 3);
+        for name in names {
+            let local = local_library::list(&app).await.unwrap();
+            assert_eq!(
+                std::fs::read(folder.join(name)).unwrap(),
+                bytes(&app, &local, name).await.unwrap()
+            );
+        }
+        assert!(export(vec![names[0], "9709_w23_qp_99.pdf"]).await.is_err());
+        assert!(export(vec!["../9709_s23_ms_12.pdf"]).await.is_err());
+        assert!(export(vec![names[0], names[0]]).await.is_err());
+        assert_eq!(
+            std::fs::read_dir(&app.root)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.path().is_dir())
+                .count(),
+            1
+        );
+        std::fs::remove_dir_all(app.root).unwrap();
+    }
+    #[tokio::test]
+    async fn staged_export_serves_downloadable_pdf() {
+        let app = App {
+            root: std::env::temp_dir().join(format!("1paper-merge-{}", rand::random::<u64>())),
+            client: source_client(),
+            io: Default::default(),
+            files: Default::default(),
+            queue: Default::default(),
+        };
+        let name = "9709_s23_qp_12.pdf";
+        let Json(_) = local_library::upload(
+            State(app.clone()),
+            Path(name.into()),
+            HeaderMap::new(),
+            fixture("test").into(),
+        )
+        .await
+        .unwrap();
+        let Json(res) = merge_save(
+            State(app.clone()),
+            HeaderMap::new(),
+            Json(MergeRequest {
+                filenames: vec![name.into()],
+                order: "interleaved".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res["filename"], "1Paper_Merged.pdf");
+        let token = res["download_url"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("/api/exports/merge/")
+            .unwrap();
+        let response = merged_file(Path(token.into()))
+            .await
+            .unwrap()
+            .into_response();
+        assert_eq!(response.headers()["content-type"], "application/pdf");
+        assert_eq!(
+            response.headers()["content-disposition"],
+            r#"attachment; filename="1Paper_Merged.pdf""#
+        );
+        let data = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(Document::load_mem(&data).unwrap().get_pages().len(), 1);
+        assert!(merged_file(Path("unknown".into())).await.is_err());
+        tokio::fs::remove_dir_all(app.root).await.unwrap();
     }
     #[test]
     fn merge_preserves_inherited_geometry_and_indexes_each_original() {
@@ -242,4 +419,54 @@ mod tests {
             b"9702_s24_ms_22.pdf"
         );
     }
+}
+
+pub(super) async fn merge(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(req): Json<MergeRequest>,
+) -> Result<impl IntoResponse, ErrApi> {
+    check_origin(&h)?;
+    Ok(attachment(merged_bytes(&app, req).await?.into()))
+}
+
+type Entries = std::collections::VecDeque<(String, std::time::Instant, axum::body::Bytes)>;
+static EXPORTS: std::sync::Mutex<Entries> = std::sync::Mutex::new(Entries::new());
+const EXPORT_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+const EXPORT_LIMIT: usize = 128 * 1024 * 1024;
+fn cache() -> std::sync::MutexGuard<'static, Entries> {
+    let mut entries = EXPORTS.lock().unwrap_or_else(|e| e.into_inner());
+    entries.retain(|(_, at, _)| at.elapsed() < EXPORT_TTL);
+    entries
+}
+pub(super) async fn merge_save(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(req): Json<MergeRequest>,
+) -> Result<Json<Value>, ErrApi> {
+    check_origin(&h)?;
+    let bytes = merged_bytes(&app, req).await?;
+    if bytes.len() > EXPORT_LIMIT {
+        return Err(bad("合卷超过缓存上限"));
+    }
+    let mut nonce = [0u8; 32];
+    getrandom::getrandom(&mut nonce).map_err(upstream)?;
+    let token = format!("{:x}", Sha256::digest(nonce));
+    let mut entries = cache();
+    let mut size = entries.iter().map(|(_, _, b)| b.len()).sum::<usize>() + bytes.len();
+    while entries.len() >= 10 || size > EXPORT_LIMIT {
+        size -= entries.pop_front().unwrap().2.len();
+    }
+    entries.push_back((token.clone(), std::time::Instant::now(), bytes.into()));
+    Ok(Json(
+        json!({"filename":"1Paper_Merged.pdf","download_url":format!("/api/exports/merge/{token}")}),
+    ))
+}
+pub(super) async fn merged_file(Path(token): Path<String>) -> Result<impl IntoResponse, ErrApi> {
+    let bytes = cache()
+        .iter()
+        .find(|(key, _, _)| key == &token)
+        .map(|(_, _, bytes)| bytes.clone())
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "合卷链接已失效"))?;
+    Ok(attachment(bytes))
 }

@@ -348,6 +348,7 @@ async fn persistence_failure_after_commit_keeps_original_and_remaining_retryable
     server.abort();
     tokio::fs::remove_dir_all(app.root).await.unwrap();
 }
+#[cfg(unix)]
 #[tokio::test]
 async fn directory_symlink_rejected_before_any_external_creation() {
     let (app, _, _, _, server) = fixture().await;
@@ -756,6 +757,77 @@ async fn replacement_job_inherits_unexpired_cooldown_and_cancel_wakes_gate() {
         .unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     assert!(!PathBuf::from(entry.destination).exists());
+    server.abort();
+    tokio::fs::remove_dir_all(app.root).await.unwrap();
+}
+
+#[tokio::test]
+async fn cooldown_sleep_does_not_emit_unchanged_ticks() {
+    let (app, port, _, _, server) = fixture().await;
+    let (id, cancel) = set_job(
+        &app,
+        vec![item(
+            &app,
+            "9709_s23_qp_12.pdf",
+            format!("http://127.0.0.1:{port}/good"),
+        )],
+    )
+    .await;
+    let gate = RequestGate::new(5, Some(epoch_ms() + 700));
+    let mut rx = app.queue.lock().await.changed.subscribe();
+    let waiter = tokio::spawn({
+        let app = app.clone();
+        async move { gate.acquire(&app, &id, 0, &cancel).await }
+    });
+    rx.changed().await.unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(220), rx.changed())
+            .await
+            .is_err()
+    );
+    waiter.await.unwrap().unwrap();
+    server.abort();
+    tokio::fs::remove_dir_all(app.root).await.unwrap();
+}
+
+#[tokio::test]
+async fn preview_cleanup_keeps_active_and_archived_tokens_and_history_is_newest_first() {
+    let (app, _, _, _, server) = fixture().await;
+    let (active, _) = set_job(&app, vec![]).await;
+    let history = app.root.join("queue-history");
+    std::fs::create_dir(&history).unwrap();
+    let now = std::time::SystemTime::now();
+    let old = now - std::time::Duration::from_secs(90_000);
+    for (n, t) in [('b', old), ('c', now)] {
+        let mut archived = app.queue.lock().await.job.clone().unwrap();
+        archived.id = n.to_string().repeat(64);
+        archived.preview_token = archived.id.clone();
+        archived.status = "completed".into();
+        let path = history.join(format!("{}.json", archived.id));
+        write_control(&path, &archived).await.unwrap();
+        std::fs::File::open(path).unwrap().set_modified(t).unwrap();
+    }
+    for key in ['a', 'b', 'c', 'd', 'e'] {
+        let path = preview_path(&app, &key.to_string().repeat(64)).unwrap();
+        std::fs::File::create(path)
+            .unwrap()
+            .set_modified(if key == 'e' { now } else { old })
+            .unwrap();
+    }
+    prune_previews(&app).await.unwrap();
+    assert!(preview_path(&app, &active).unwrap().exists());
+    for key in ['b', 'c', 'd', 'e'] {
+        assert_eq!(
+            preview_path(&app, &key.to_string().repeat(64))
+                .unwrap()
+                .exists(),
+            key != 'd'
+        );
+    }
+    let Json(history) = jobs_history(State(app.clone())).await.unwrap();
+    assert_eq!(history["jobs"][0]["id"], "c".repeat(64));
+    assert_eq!(history["jobs"][1]["id"], "b".repeat(64));
+    assert!(history["jobs"][0].get("items").is_none());
     server.abort();
     tokio::fs::remove_dir_all(app.root).await.unwrap();
 }

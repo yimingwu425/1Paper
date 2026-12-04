@@ -3,6 +3,7 @@ name="cpaper-core"
 version="0.1.0"
 edition="2021"
 [dependencies]
+getrandom="0.2"
 axum="0.8"
 tokio={version="1",features=["full"]}
 serde={version="1",features=["derive"]}
@@ -14,8 +15,7 @@ futures-util="0.3"
 tower-http={version="0.6",features=["fs"]}
 
 httpdate="1"
-aes="0.8"
-cbc={version="0.1",features=["alloc","block-padding"]}
-base64="0.22"
-rand="0.8"
 lopdf = { version = "=0.35.0", default-features = false, features = ["nom_parser"] }
+
+[dev-dependencies]
+rand="0.8"

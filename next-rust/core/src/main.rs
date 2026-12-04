@@ -129,26 +129,54 @@ async fn search(State(app): State<App>, Query(q): Query<Search>) -> Result<Json<
     search_papers(&app, &q).await
 }
 async fn lookup(app: &App, id: &str) -> Result<Paper, ErrApi> {
-    if parse(id.rsplit_once('~').map_or(id, |(_, name)| name)).is_none() {
-        return Err(bad("无效文件标识"));
+    let filename = id.rsplit_once('~').map_or(id, |(_, name)| name);
+    let (_, _, kind, _) = parse(filename).ok_or_else(|| bad("无效文件标识"))?;
+    if let Some(paper) = app.files.lock().await.get(id).cloned() {
+        return Ok(paper);
     }
-    app.files
-        .lock()
+    // Resolve precisely one control file, never a path or URL supplied by the caller.
+    let record_path = app.root.join(format!("{filename}.download.json"));
+    if !tokio::fs::try_exists(&record_path)
         .await
-        .get(id)
-        .cloned()
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "请先搜索此文件"))
+        .map_err(upstream)?
+    {
+        return Err(err(StatusCode::NOT_FOUND, "请先搜索此文件"));
+    }
+    let record: Value = read_control(&record_path).await?;
+    let path = recorded_path(&app.root, &record, filename)?;
+    let origin = std::iter::once(&record)
+        .chain(record["verified_sources"].as_array().into_iter().flatten())
+        .find(|r| r["id"] == id)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "未找到此下载标识"))?;
+    let meta = recorded_regular_file(&app.root, &path).await?;
+    if !meta.is_file()
+        || meta.len() > 25 * 1024 * 1024
+        || Some(meta.len()) != record["bytes"].as_u64()
+    {
+        return Err(bad("已保存文件类型或大小无效"));
+    }
+    Ok(Paper {
+        id: id.into(),
+        filename: filename.into(),
+        kind,
+        source: origin["source"].as_str().unwrap_or("saved").into(),
+        source_url: origin["source_url"]
+            .as_str()
+            .ok_or_else(|| bad("下载记录缺少来源"))?
+            .into(),
+        logical_path: None,
+    })
 }
 async fn pdf(app: &App, p: &Paper) -> Result<Vec<u8>, ErrApi> {
-    if p.source == "local" {
-        return local_library::read_pdf(app, p).await;
-    }
     if let Some(saved) = cached_saved(app, p).await? {
         let path = saved["path"].as_str().ok_or_else(|| bad("缓存路径缺失"))?;
         let bytes = tokio::fs::read(path).await.map_err(upstream)?;
         if format!("{:x}", Sha256::digest(&bytes)) == saved["sha256"].as_str().unwrap_or("") {
             return Ok(bytes);
         }
+    }
+    if p.source == "local" {
+        return local_library::read_pdf(app, p).await;
     }
     let response = app
         .client
@@ -195,16 +223,21 @@ async fn preview(
         b,
     ))
 }
+static BOUND_PORT: OnceLock<u16> = OnceLock::new();
+fn local_host(host: &str, port: u16) -> bool {
+    let Some((name, number)) = host.split_once(':') else {
+        return false;
+    };
+    matches!(name, "127.0.0.1" | "localhost")
+        && (number == port.to_string() || (port == 47831 && number == "47832"))
+}
 async fn local_only(request: Request, next: Next) -> axum::response::Response {
     let host = request
         .headers()
         .get("host")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    if !matches!(
-        host,
-        "127.0.0.1:47831" | "localhost:47831" | "127.0.0.1:47832" | "localhost:47832"
-    ) {
+    if !local_host(host, *BOUND_PORT.get().unwrap_or(&47831)) {
         return err(StatusCode::FORBIDDEN, "Host 不在本地允许列表").into_response();
     }
     if request.uri().path().starts_with("/api/")
@@ -226,15 +259,11 @@ async fn local_only(request: Request, next: Next) -> axum::response::Response {
 fn check_origin(h: &HeaderMap) -> Result<(), ErrApi> {
     if let Some(o) = h.get("origin") {
         let o = o.to_str().map_err(bad)?;
-        if !matches!(
-            o,
-            "http://127.0.0.1:47831"
-                | "http://localhost:47831"
-                | "http://127.0.0.1:47832"
-                | "http://localhost:47832"
-                | "tauri://localhost"
-                | "http://tauri.localhost"
-        ) {
+        if !matches!(o, "tauri://localhost" | "http://tauri.localhost")
+            && !o
+                .strip_prefix("http://")
+                .is_some_and(|host| local_host(host, *BOUND_PORT.get().unwrap_or(&47831)))
+        {
             return Err(err(StatusCode::FORBIDDEN, "不接受其他来源的写入"));
         }
     }
@@ -274,6 +303,15 @@ async fn main() {
     restore_queue(&app)
         .await
         .expect("恢复本地队列失败；保留原记录");
+    let maintenance = app.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Err((_, e)) = prune_previews(&maintenance).await {
+                eprintln!("预览清理失败: {}", e.0);
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    });
     let web = std::env::var_os("CPAPER_WEB_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web/dist"));
@@ -283,6 +321,7 @@ async fn main() {
         .route("/api/legacy/import", post(legacy_import))
         .route("/api/legacy/history", get(legacy_history))
         .route("/api/jobs", get(jobs_get).post(jobs_start))
+        .route("/api/jobs/history", get(jobs_history))
         .route("/api/jobs/stream", get(jobs_stream))
         .route("/api/jobs/{id}/cancel", post(jobs_cancel))
         .route("/api/jobs/{id}/retry", post(jobs_retry))
@@ -300,12 +339,20 @@ async fn main() {
         .route("/api/catalog/availability", get(availability))
         .route("/api/catalog/matrix", get(matrix))
         .route("/api/downloads", get(downloads))
+        .route("/api/downloads/open-file", post(open_file))
+        .route(
+            "/api/exports/question-folder",
+            post(merge_print::question_folder),
+        )
+        .route("/api/exports/merge-save", post(merge_print::merge_save))
+        .route("/api/exports/merge/{token}", get(merge_print::merged_file))
         .route("/api/exports/merge", post(merge_print::merge))
         .route("/api/download-batch", post(batch))
         .route("/api/library/local", get(local_library::library))
         .route(
             "/api/library/local/{name}",
             post(local_library::upload)
+                .delete(local_library::delete)
                 .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024)),
         )
         .route("/api/search", get(search))
@@ -315,14 +362,37 @@ async fn main() {
             get(paper_preview::companions),
         )
         .route("/api/download/{id}", post(download))
-        .with_state(app)
+        .with_state(app.clone())
         .fallback_service(tower_http::services::ServeDir::new(web))
         .layer(middleware::from_fn(local_only));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:47831")
+    let port: u16 = std::env::var("CPAPER_PORT")
+        .unwrap_or_else(|_| "47831".into())
+        .parse()
+        .expect("CPAPER_PORT 应为 0–65535");
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
-        .expect("端口 47831 已占用；未停止其他进程");
-    println!("1Paper core http://127.0.0.1:47831");
-    axum::serve(listener, router).await.unwrap();
+        .expect("本地核心监听失败");
+    let bound = listener.local_addr().unwrap();
+    BOUND_PORT.set(bound.port()).unwrap();
+    let origin = format!("http://{bound}");
+    if let Some(path) = std::env::var_os("CPAPER_READY_FILE") {
+        let path = PathBuf::from(path);
+        // Publish the whole origin at once so readers never see a partial port.
+        atomic_new(&path, origin.as_bytes())
+            .await
+            .expect("发布就绪地址失败");
+    }
+    println!("1Paper core {origin}");
+    axum::serve(listener, router).with_graceful_shutdown(async move {
+        #[cfg(unix)]
+        {
+            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+            tokio::select! { result = tokio::signal::ctrl_c() => result.expect("Ctrl-C handler"), _ = term.recv() => {} }
+        }
+        #[cfg(not(unix))]
+        tokio::signal::ctrl_c().await.expect("Ctrl-C handler");
+        shutdown_queue(&app).await;
+    }).await.unwrap();
 }
 
 #[cfg(test)]

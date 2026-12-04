@@ -155,6 +155,7 @@ pub(super) async fn favorites_delete(
     Ok(Json(json!({"favorites":favorites})))
 }
 
+#[cfg(any(target_os = "macos", all(test, unix)))]
 fn chosen_directory(output: std::process::Output) -> Result<Option<String>, ErrApi> {
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
@@ -170,6 +171,7 @@ fn chosen_directory(output: std::process::Output) -> Result<Option<String>, ErrA
     }
     Ok(Some(value.into()))
 }
+#[cfg(target_os = "macos")]
 pub(super) async fn choose_directory(
     State(app): State<App>,
     h: HeaderMap,
@@ -203,15 +205,37 @@ pub(super) async fn choose_directory(
     write_control(&app.root.join(".settings.json"), &settings).await?;
     Ok(Json(json!({"cancelled":false,"settings":settings})))
 }
+#[derive(Deserialize, Default)]
+pub(super) struct DirectoryRequest {
+    path: Option<PathBuf>,
+}
+
+#[cfg(target_os = "macos")]
 pub(super) async fn open_directory(
     State(app): State<App>,
     h: HeaderMap,
+    body: Option<Json<DirectoryRequest>>,
 ) -> Result<Json<Value>, ErrApi> {
     check_origin(&h)?;
     let settings = read_settings(&app).await?;
     let path = tokio::fs::canonicalize(&settings.download_dir)
         .await
         .map_err(upstream)?;
+    let path = if let Some(selected) = body.and_then(|b| b.0.path) {
+        if selected.parent() != Some(path.as_path())
+            || !selected
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix("1Question-导入包-"))
+                .is_some_and(|v| v.parse::<u128>().is_ok())
+            || tokio::fs::canonicalize(&selected).await.map_err(upstream)? != selected
+        {
+            return Err(bad("不是当前保存位置下的导入包"));
+        }
+        selected
+    } else {
+        path
+    };
     if !path.is_dir() {
         return Err(bad("保存位置不是目录"));
     }
@@ -286,4 +310,115 @@ mod settings_tests {
             })
         );
     }
+}
+
+#[cfg(target_os = "windows")]
+pub(super) async fn choose_directory(
+    State(app): State<App>,
+    h: HeaderMap,
+) -> Result<Json<Value>, ErrApi> {
+    check_origin(&h)?;
+    let result = tokio::task::spawn_blocking(|| {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let script = r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '选择 1Paper 保存目录'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"#;
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+    })
+    .await
+    .map_err(upstream)?
+    .map_err(upstream)?;
+    if !result.status.success() {
+        return Err(upstream("系统目录选择未完成"));
+    }
+    let chosen = String::from_utf8(result.stdout)
+        .map_err(upstream)?
+        .trim()
+        .to_string();
+    if chosen.is_empty() {
+        return Ok(Json(
+            json!({"cancelled":true,"settings":read_settings(&app).await?}),
+        ));
+    }
+    let path = PathBuf::from(&chosen);
+    if !path.is_absolute() {
+        return Err(bad("系统选择结果不是绝对目录"));
+    }
+    let path = tokio::fs::canonicalize(&path).await.map_err(upstream)?;
+    if !path.is_dir() {
+        return Err(bad("系统选择结果不是目录"));
+    }
+    let _guard = app.io.lock().await;
+    let mut settings = read_settings(&app).await?;
+    settings.download_dir = path.to_string_lossy().into();
+    write_control(&app.root.join(".settings.json"), &settings).await?;
+    Ok(Json(json!({"cancelled":false,"settings":settings})))
+}
+
+#[cfg(target_os = "windows")]
+pub(super) async fn open_directory(
+    State(app): State<App>,
+    h: HeaderMap,
+    body: Option<Json<DirectoryRequest>>,
+) -> Result<Json<Value>, ErrApi> {
+    check_origin(&h)?;
+    let settings = read_settings(&app).await?;
+    let path = tokio::fs::canonicalize(&settings.download_dir)
+        .await
+        .map_err(upstream)?;
+    let path = if let Some(selected) = body.and_then(|b| b.0.path) {
+        if selected.parent() != Some(path.as_path())
+            || !selected
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix("1Question-导入包-"))
+                .is_some_and(|v| v.parse::<u128>().is_ok())
+            || tokio::fs::canonicalize(&selected).await.map_err(upstream)? != selected
+        {
+            return Err(bad("不是当前保存位置下的导入包"));
+        }
+        selected
+    } else {
+        path
+    };
+    if !path.is_dir() {
+        return Err(bad("保存位置不是目录"));
+    }
+    let selected = path
+        .to_string_lossy()
+        .strip_prefix(r"\\?\")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| path.clone());
+    tokio::task::spawn_blocking(move || {
+        std::process::Command::new("explorer.exe")
+            .arg(selected)
+            .spawn()
+    })
+    .await
+    .map_err(upstream)?
+    .map_err(upstream)?;
+    Ok(Json(
+        json!({"opened":true,"directory":path.to_string_lossy()}),
+    ))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(super) async fn choose_directory(
+    State(_): State<App>,
+    h: HeaderMap,
+) -> Result<Json<Value>, ErrApi> {
+    check_origin(&h)?;
+    Err(err(StatusCode::NOT_IMPLEMENTED, "当前系统不支持原生目录选择"))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(super) async fn open_directory(
+    State(_): State<App>,
+    h: HeaderMap,
+    _: Option<Json<DirectoryRequest>>,
+) -> Result<Json<Value>, ErrApi> {
+    check_origin(&h)?;
+    Err(err(StatusCode::NOT_IMPLEMENTED, "当前系统不支持打开目录"))
 }

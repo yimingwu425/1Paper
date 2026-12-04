@@ -61,6 +61,48 @@ pub(super) fn preview_path(app: &App, token: &str) -> Result<PathBuf, ErrApi> {
     }
     Ok(app.root.join(format!(".preview-{token}.json")))
 }
+pub(super) async fn prune_previews(app: &App) -> Result<(), ErrApi> {
+    let mut dir = tokio::fs::read_dir(&app.root).await.map_err(upstream)?;
+    while let Some(entry) = dir.next_entry().await.map_err(upstream)? {
+        let name = entry.file_name();
+        let Some(token) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(".preview-"))
+            .and_then(|n| n.strip_suffix(".json"))
+        else {
+            continue;
+        };
+        if preview_path(app, token).is_err()
+            || !entry.file_type().await.map_err(upstream)?.is_file()
+        {
+            continue;
+        }
+        let age = entry
+            .metadata()
+            .await
+            .map_err(upstream)?
+            .modified()
+            .map_err(upstream)?
+            .elapsed()
+            .unwrap_or_default();
+        if age <= std::time::Duration::from_secs(24 * 3600) {
+            continue;
+        }
+        // jobs_start holds this lock while archiving and promoting previews.
+        let queue = app.queue.lock().await;
+        if queue.job.as_ref().is_some_and(|j| j.preview_token == token)
+            || tokio::fs::try_exists(app.root.join("queue-history").join(format!("{token}.json")))
+                .await
+                .map_err(upstream)?
+        {
+            continue;
+        }
+        tokio::fs::remove_file(entry.path())
+            .await
+            .map_err(upstream)?;
+    }
+    Ok(())
+}
 pub(super) fn freeze_file(p: &Paper, settings: &Settings) -> Result<PreviewFile, ErrApi> {
     let (_, sy, kind, _) = parse(&p.filename).ok_or_else(|| bad("文件名无效"))?;
     let mut path = PathBuf::from(&settings.download_dir);

@@ -164,3 +164,45 @@
     grid-column: 1 / -1;
   }
 }
+
+.downloads-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+.downloads-page > button {
+  justify-self: start;
+}
+.downloads-page .legacy-history-section,
+.export-result {
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--pd-radius-panel);
+  background: var(--surface);
+}
+.downloads-page .legacy-history-section > summary {
+  align-content: center;
+  min-block-size: var(--pd-action-height);
+  margin: 0;
+  font-weight: 650;
+}
+.export-result strong {
+  color: var(--okay);
+}
+.export-result p {
+  margin: var(--s2) 0 0;
+}
+.download-status {
+  display: inline-block;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--pd-radius-pill);
+  background: var(--inset);
+  color: var(--muted);
+}
+.download-status[data-status='available'] {
+  background: var(--okay-fill);
+  color: var(--okay);
+}
+.download-status:is([data-status='missing'], [data-status='changed']),
+.queue-items .precheck-error {
+  background: var(--error-fill);
+  color: var(--error);
+}

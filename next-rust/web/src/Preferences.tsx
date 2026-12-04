@@ -7,6 +7,8 @@ import { SourceSettings } from './SourceSettings';
 import { Settings, saveSettings, chooseDirectory } from './settings';
 export type { Settings } from './settings';
 export { saveSettings } from './settings';
+const isAbsolutePath = (value: string) => /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value.trim());
+
 export function SaveDirectory({
   settings,
   onSaved,
@@ -110,7 +112,7 @@ export function SaveDirectory({
             <input
               aria-label="保存文件夹路径"
               value={path}
-              placeholder="/Users/你的用户名/Downloads/1Paper"
+              placeholder="/Users/你的用户名/Downloads/1Paper 或 C:\Users\你的用户名\Downloads\1Paper"
               disabled={!!busy}
               onChange={(e) => {
                 onDraftChange?.(
@@ -142,7 +144,7 @@ export function SaveDirectory({
         disabled={
           !settings ||
           !!busy ||
-          !path.startsWith('/') ||
+          !isAbsolutePath(path) ||
           (path === settings.download_dir && merge === settings.merge_folders)
         }
         onClick={() => void act('save')}

@@ -6,7 +6,16 @@ import type { Plan } from './DownloadPlan';
 import { initializeSettings } from './settings';
 import { usePaperRoute } from './usePaperRoute';
 type SearchView = { result: SearchResult; label: string; kind: 'season' | 'local' };
-type Transfer = { filename: string; path: string; sha256: string; status?: string };
+type Transfer = {
+  id?: string;
+  subject?: string;
+  kind?: string;
+  source_url?: string;
+  filename: string;
+  path: string;
+  sha256: string;
+  status?: string;
+};
 export function usePaperWorkspace() {
   const [page, setPage] = usePaperRoute();
   const [settings, setSettings] = useState<Settings | null>(null),
@@ -114,6 +123,8 @@ export function usePaperWorkspace() {
     [error, setError] = useState('');
   const [preview, setPreview] = useState<PaperFile | null>(null),
     [previewUrl, setPreviewUrl] = useState(''),
+    [previewError, setPreviewError] = useState(''),
+    [previewRevision, setPreviewRevision] = useState(0),
     [previewBusy, setPreviewBusy] = useState(false);
   const [busy, setBusy] = useState(''),
     [downloads, setDownloads] = useState<Transfer[]>([]);
@@ -121,20 +132,26 @@ export function usePaperWorkspace() {
   const [queueRevision, setQueueRevision] = useState(0);
   const [selected, setSelected] = useState<string[]>([]),
     [historyBusy, setHistoryBusy] = useState(false),
+    [historyVerified, setHistoryVerified] = useState(false),
     [historyError, setHistoryError] = useState('');
   const historyId = useRef(0);
-  async function loadHistory() {
+  async function loadHistory(verify = false) {
     const id = ++historyId.current;
     setHistoryBusy(true);
+    setHistoryVerified(false);
     setHistoryError('');
     try {
-      const r = await request<{ downloads: Transfer[] }>('/api/downloads');
+      const r = await request<{ downloads: Transfer[] }>(
+        verify ? '/api/downloads?verify=true' : '/api/downloads',
+      );
       if (!Array.isArray(r.downloads)) throw new Error('下载记录响应格式不正确');
-      if (id === historyId.current) setDownloads(r.downloads);
+      if (id === historyId.current) {
+        setDownloads(r.downloads);
+        setHistoryVerified(verify);
+      }
     } catch (e) {
       if (id === historyId.current) {
         setHistoryError((e as Error).message);
-        setError((e as Error).message);
       }
     } finally {
       if (id === historyId.current) setHistoryBusy(false);
@@ -143,7 +160,15 @@ export function usePaperWorkspace() {
   useEffect(() => {
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-    if (page === 'downloads') void loadHistory();
+    if (page !== 'downloads') return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadHistory();
+    });
+    return () => {
+      active = false;
+      historyId.current++;
+    };
   }, [page]);
   useEffect(() => {
     invalidateSelection();
@@ -170,6 +195,7 @@ export function usePaperWorkspace() {
     };
   }, [page]);
   useEffect(() => {
+    setPreviewError('');
     if (!preview) {
       setPreviewUrl('');
       return;
@@ -181,8 +207,15 @@ export function usePaperWorkspace() {
     fetch('/api/preview/' + encodeURIComponent(preview.id))
       .then(async (r) => {
         if (!r.ok) {
-          const d = await r.json();
-          throw new Error(d.error || '预览加载失败');
+          const body = await r.text();
+          let detail = body;
+          try {
+            const data = JSON.parse(body);
+            detail = data.error || data.message;
+          } catch {
+            /* Plain-text server error. */
+          }
+          throw new Error(detail || `预览加载失败（${r.status}）`);
         }
         return r.blob();
       })
@@ -192,7 +225,7 @@ export function usePaperWorkspace() {
         setPreviewUrl(url);
       })
       .catch((e) => {
-        if (!cancelled) setError(e.message);
+        if (!cancelled) setPreviewError(e.message);
       })
       .finally(() => {
         if (!cancelled) setPreviewBusy(false);
@@ -201,7 +234,7 @@ export function usePaperWorkspace() {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [preview]);
+  }, [preview, previewRevision]);
   function invalidateInputs() {
     invalidateSearch();
     invalidateSelection();
@@ -259,6 +292,25 @@ export function usePaperWorkspace() {
     changeFavorite,
     searchView,
     openLocalLibrary,
+    removeLocalResult(file: PaperFile) {
+      setSearchView((current) =>
+        current?.kind !== 'local'
+          ? current
+          : {
+              ...current,
+              result: {
+                ...current.result,
+                groups: current.result.groups
+                  .map((group) => ({
+                    ...group,
+                    files: group.files.filter((f) => f.id !== file.id),
+                  }))
+                  .filter((group) => group.files.length),
+              },
+            },
+      );
+      setSelected((old) => old.filter((id) => id !== file.id));
+    },
     invalidateInputs,
     search,
     loading,
@@ -275,11 +327,14 @@ export function usePaperWorkspace() {
     setPreview,
     previewUrl,
     previewBusy,
+    previewError,
+    retryPreview: () => setPreviewRevision((n) => n + 1),
     downloadPlan,
     setDownloadPlan,
     downloads,
     loadHistory,
     historyBusy,
+    historyVerified,
     historyError,
     queueRevision,
     setQueueRevision,

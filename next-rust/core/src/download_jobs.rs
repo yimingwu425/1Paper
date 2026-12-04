@@ -27,6 +27,7 @@ impl CancelFlag {
 }
 pub(super) struct QueueRuntime {
     pub(super) job: Option<DownloadJob>,
+    stopping: bool,
     cancel: Arc<CancelFlag>,
     changed: tokio::sync::watch::Sender<u64>,
 }
@@ -34,6 +35,7 @@ impl Default for QueueRuntime {
     fn default() -> Self {
         let (changed, _) = tokio::sync::watch::channel(0);
         Self {
+            stopping: false,
             job: None,
             cancel: Arc::new(CancelFlag::default()),
             changed,
@@ -193,7 +195,12 @@ pub(super) async fn jobs_stream(State(app): State<App>) -> impl IntoResponse {
                     tokio::time::sleep(std::time::Duration::from_millis(80)).await;
                     changed.borrow_and_update();
                 }
-                let current = json!(app.queue.lock().await.job);
+                let queue = app.queue.lock().await;
+                if queue.stopping {
+                    return None;
+                }
+                let current = json!(queue.job);
+                drop(queue);
                 if previous.as_ref() == Some(&current) {
                     continue;
                 }
@@ -252,6 +259,9 @@ pub(super) async fn jobs_start(
     check_origin(&h)?;
     preview_path(&app, &req.preview_token)?;
     let mut queue = app.queue.lock().await;
+    if queue.stopping {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "服务正在关闭"));
+    }
     let _changed = ChangeSignal(queue.changed.clone());
     let archive = app
         .root
@@ -385,6 +395,9 @@ pub(super) async fn jobs_retry(
 ) -> Result<Json<Value>, ErrApi> {
     check_origin(&h)?;
     let mut queue = app.queue.lock().await;
+    if queue.stopping {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "服务正在关闭"));
+    }
     let _changed = ChangeSignal(queue.changed.clone());
     let job = queue
         .job
@@ -492,7 +505,6 @@ impl RequestGate {
             };
             {
                 let mut queue = app.queue.lock().await;
-                let _changed = ChangeSignal(queue.changed.clone());
                 let Some(job) = queue
                     .job
                     .as_mut()
@@ -503,25 +515,29 @@ impl RequestGate {
                 if cancel.is_cancelled() {
                     return Err(bad("cancelled"));
                 }
-                job.items[index].status = if wait.is_some() {
+                let status = if wait.is_some() {
                     "waiting"
                 } else {
                     "downloading"
-                }
-                .into();
-                job.waiting_reason = if cooling {
-                    Some("429".into())
+                };
+                let reason = if cooling {
+                    Some("429")
                 } else if wait.is_some() {
-                    Some("rate_limit".into())
+                    Some("rate_limit")
                 } else {
                     None
                 };
-                if !cooling
-                    && job
-                        .cooldown_until_ms
-                        .is_some_and(|until| until <= epoch_ms())
+                let until = job
+                    .cooldown_until_ms
+                    .filter(|until| cooling || *until > epoch_ms());
+                if job.items[index].status != status
+                    || job.waiting_reason.as_deref() != reason
+                    || job.cooldown_until_ms != until
                 {
-                    job.cooldown_until_ms = None;
+                    job.items[index].status = status.into();
+                    job.waiting_reason = reason.map(String::from);
+                    job.cooldown_until_ms = until;
+                    drop(ChangeSignal(queue.changed.clone()));
                 }
             }
             let Some(wait) = wait else {
@@ -620,13 +636,16 @@ async fn stream_pdf(
     Ok(bytes)
 }
 fn interrupt_remaining(job: &mut DownloadJob) {
+    interrupt_job(job, "failed", "队列持久化失败，核对后手动重试");
+}
+fn interrupt_job(job: &mut DownloadJob, status: &str, message: &str) {
     for item in &mut job.items {
         if ["queued", "waiting", "downloading"].contains(&item.status.as_str()) {
             item.status = "interrupted".into();
-            item.error = Some("队列持久化失败，核对后手动重试".into());
+            item.error = Some(message.into());
         }
     }
-    job.status = "failed".into();
+    job.status = status.into();
     job.waiting_reason = None;
     job.recount();
 }
@@ -948,4 +967,46 @@ async fn retired_source_restore_preserves_terminal_items() {
     let (status, Json(body)) = retry.unwrap_err();
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body, json!({"error":"没有可重试的失败、中断或取消项"}));
+}
+
+pub(super) async fn shutdown_queue(app: &App) {
+    let mut q = app.queue.lock().await;
+    q.stopping = true;
+    q.cancel.cancel();
+    if let Some(job) = q.job.as_mut().filter(|j| j.status == "running") {
+        interrupt_job(job, "interrupted", "服务已关闭，请核对后重试");
+        if let Err((_, e)) = persist(app, job).await {
+            eprintln!("保存中断队列失败: {}", e.0);
+        }
+    }
+    drop(ChangeSignal(q.changed.clone()));
+}
+
+pub(super) async fn jobs_history(State(app): State<App>) -> Result<Json<Value>, ErrApi> {
+    let mut dir = match tokio::fs::read_dir(app.root.join("queue-history")).await {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Json(json!({"jobs":[]}))),
+        Err(e) => return Err(upstream(e)),
+    };
+    let mut rows = vec![];
+    while let Some(entry) = dir.next_entry().await.map_err(upstream)? {
+        if entry.path().extension().is_none_or(|x| x != "json")
+            || !entry.file_type().await.map_err(upstream)?.is_file()
+        {
+            continue;
+        }
+        let job: DownloadJob = read_control(&entry.path()).await?;
+        validate_job(&job)?;
+        let modified = entry
+            .metadata()
+            .await
+            .map_err(upstream)?
+            .modified()
+            .map_err(upstream)?;
+        rows.push((modified,job.id.clone(),json!({"id":job.id,"preview_token":job.preview_token,"status":job.status,"save_directory":job.save_directory,"total":job.total,"completed":job.completed,"failed":job.failed,"cancelled":job.cancelled,"interrupted":job.interrupted})));
+    }
+    rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    Ok(Json(
+        json!({"jobs":rows.into_iter().map(|r|r.2).collect::<Vec<_>>()}),
+    ))
 }

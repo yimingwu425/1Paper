@@ -37,6 +37,24 @@
     color-scheme: dark;
   }
 }
+/* Readable fallback for older embedded WebKit (macOS 11-14.4) without CSS Color 5 light-dark(). */
+@supports not (color: light-dark(white, black)) {
+  :root {
+    color-scheme: light;
+    --canvas: var(--pd-paper);
+    --surface: var(--pd-white);
+    --inset: #eff1f5;
+    --line: #d7dde6;
+    --text: var(--pd-ink);
+    --muted: #4c596b;
+    --accent: #2949bb;
+    --accent-fill: #e7edff;
+    --error: #922b28;
+    --error-fill: #fff1ee;
+    --okay: #245c49;
+    --okay-fill: #eaf6ed;
+  }
+}
 
 *,
 *::before,
