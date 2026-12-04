@@ -410,7 +410,10 @@ pub(super) async fn choose_directory(
     h: HeaderMap,
 ) -> Result<Json<Value>, ErrApi> {
     check_origin(&h)?;
-    Err(err(StatusCode::NOT_IMPLEMENTED, "当前系统不支持原生目录选择"))
+    Err(err(
+        StatusCode::NOT_IMPLEMENTED,
+        "当前系统不支持原生目录选择",
+    ))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
