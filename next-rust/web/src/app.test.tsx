@@ -286,9 +286,7 @@ it('shows a source-prefixed subject code only once in the subject header without
       : baseline(url),
   );
   render(<App />);
-  fireEvent.click(
-    await screen.findByRole('button', { name: '商学 (IGCSE) - 🔥视频课速通🔥 0450' }),
-  );
+  fireEvent.click(await screen.findByRole('button', { name: /商学.*0450/ }));
   expect(screen.getByRole('heading', { name: '0450 商学' })).toBeTruthy();
   expect(screen.queryByRole('textbox', { name: '科目名称或代码' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '按单季查找' }));
