@@ -1,11 +1,12 @@
 import { Search, Layers, Star, Settings as SettingsIcon, FolderDown } from 'lucide-react';
-import { ThemeControl } from './ThemeControl';
+import { ThemeToggle } from './ThemeControl';
 import type { PaperWorkspace } from './usePaperWorkspace';
 export function PaperSidebar({
   page,
   setPage,
+  onResetSearch,
   inert,
-}: Pick<PaperWorkspace, 'page' | 'setPage'> & { inert: boolean }) {
+}: Pick<PaperWorkspace, 'page' | 'setPage'> & { onResetSearch?: () => void; inert: boolean }) {
   const routes = [
     { id: 'search' as const, label: '找卷', icon: Search },
     { id: 'batch' as const, label: '批量下载', icon: Layers },
@@ -15,7 +16,13 @@ export function PaperSidebar({
   ];
   return (
     <aside className="sidebar" inert={inert}>
-      <button className="brand" onClick={() => setPage('search')}>
+      <button
+        className="brand"
+        onClick={() => {
+          onResetSearch?.();
+          setPage('search');
+        }}
+      >
         <img src="/icons/1paper.svg" width="36" height="36" alt="" />
         1Paper
       </button>
@@ -25,7 +32,10 @@ export function PaperSidebar({
             key={id}
             className={page === id ? 'selected' : ''}
             aria-current={page === id ? 'page' : undefined}
-            onClick={() => setPage(id)}
+            onClick={() => {
+              if (id === 'search') onResetSearch?.();
+              setPage(id);
+            }}
           >
             <Icon size={18} />
             <span>{label}</span>
@@ -33,7 +43,7 @@ export function PaperSidebar({
         ))}
       </nav>
       <div className="sidebar-footer">
-        <ThemeControl storageKey="cpaper.1mdesign.theme" />
+        <ThemeToggle storageKey="cpaper.1mdesign.theme" />
       </div>
     </aside>
   );

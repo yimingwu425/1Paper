@@ -11,23 +11,32 @@ import {
   Star,
 } from 'lucide-react';
 import { fileLabel, type Subject } from './api';
-import { LocalLibrary, RemoveLocalFile } from './LocalLibrary';
+import { RemoveLocalFile } from './LocalLibrary';
 import { SubjectSearch } from './SubjectSearch';
 import { InfoTip } from './InfoTip';
 import type { PaperWorkspace } from './usePaperWorkspace';
+
+function recentSubjectLabel(subject: Subject): string {
+  const codePrefix = new RegExp(`^${subject.code}\\s*[-–—·:：]?\\s*`);
+  const cleaned = subject.name
+    .trim()
+    .replace(codePrefix, '')
+    .replace(/^\d{4}\s*[-–—·:：]\s*/, '')
+    .replace(/\s*[-–—|｜]\s*.*$/, '')
+    .replace(/\s*[（(][^）)]*[）)]\s*/g, '')
+    .trim();
+  return cleaned ? `${subject.code} ${cleaned}` : subject.code;
+}
 
 export function SearchPage({ model }: { model: PaperWorkspace }) {
   const {
     activeSubject,
     setActiveSubject,
-    setPage,
-    settings,
     favorites,
     favoritesBusy,
     favoritesError,
     changeFavorite,
     searchView,
-    openLocalLibrary,
     invalidateInputs,
     search,
     loading,
@@ -58,9 +67,20 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        if (activeSubject) {
+          invalidateInputs();
+          setPrecise(false);
+          setActiveSubject(null);
+          requestAnimationFrame(() => {
+            const input = document.getElementById('paper-subject-query') as HTMLInputElement | null;
+            input?.focus();
+            input?.select();
+          });
+          return;
+        }
         const input = document.getElementById('paper-subject-query') as HTMLInputElement | null;
         if (input) {
-          event.preventDefault();
           input.focus();
           input.select();
         }
@@ -68,7 +88,7 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [activeSubject, invalidateInputs, setActiveSubject]);
 
   function leaveLocalLibrary() {
     restoreFocus.current = true;
@@ -110,9 +130,18 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
     });
   }, [activeSubject]);
 
+  function backToSearch() {
+    restoreFocus.current = true;
+    invalidateInputs();
+    setError('');
+    setPrecise(false);
+    setActiveSubject(null);
+  }
+  const isFavorited = !!activeSubject && favorites.some((s) => s.code === activeSubject.code);
+
   return (
     <>
-      {recentSubjects.length > 0 && (
+      {!activeSubject && recentSubjects.length > 0 && (
         <div className="paper-favorites" aria-label="最近查询科目">
           {recentSubjects.map((subject) => (
             <button
@@ -124,25 +153,78 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
                 setActiveSubject(subject);
               }}
             >
-              {subject.code} {subject.name}
+              {recentSubjectLabel(subject)}
             </button>
           ))}
         </div>
+      )}
+      {activeSubject && (
+        <header className="subject-header">
+          <div className="subject-title-area">
+            <button
+              type="button"
+              className="text-button subject-back"
+              aria-label="返回找卷"
+              onClick={backToSearch}
+            >
+              <ChevronLeft size={15} />
+              找卷
+            </button>
+            <div className="subject-title-row">
+              <h1 id="paper-matrix-title" tabIndex={-1}>
+                {recentSubjectLabel(activeSubject)}
+              </h1>
+              <button
+                type="button"
+                className={'icon-button favorite-star ' + (isFavorited ? 'active' : '')}
+                disabled={favoritesBusy}
+                aria-label={isFavorited ? '取消收藏' : '收藏科目'}
+                title={isFavorited ? '取消收藏' : '收藏科目'}
+                onClick={() => void changeFavorite(activeSubject, isFavorited)}
+              >
+                <Star size={17} fill={isFavorited ? 'currentColor' : 'none'} />
+              </button>
+            </div>
+          </div>
+          <div className="subject-mode" role="group" aria-label="查卷方式">
+            <button
+              type="button"
+              aria-pressed={!precise && !showingLocal}
+              onClick={() => {
+                if (showingLocal) {
+                  leaveLocalLibrary();
+                  return;
+                }
+                if (!precise) return;
+                invalidateInputs();
+                setPrecise(false);
+              }}
+            >
+              试卷矩阵
+            </button>
+            <button
+              type="button"
+              aria-pressed={precise}
+              onClick={() => {
+                if (precise && !showingLocal) return;
+                invalidateInputs();
+                setPrecise(true);
+              }}
+            >
+              按单季查找
+            </button>
+          </div>
+          {favoritesError && (
+            <p className="precheck-error" role="alert">
+              {favoritesError}
+            </p>
+          )}
+        </header>
       )}
       <SubjectSearch
         loading={loading}
         compact={!!result || !!activeSubject}
         precise={precise && !showingLocal}
-        localOpen={showingLocal}
-        onMode={(next) => {
-          if (showingLocal && !next) {
-            leaveLocalLibrary();
-            return;
-          }
-          if (next === precise && !showingLocal) return;
-          invalidateInputs();
-          setPrecise(next);
-        }}
         onSearch={(q) => void search(q)}
         onInvalidate={invalidateInputs}
         onSelected={(subject) => {
@@ -151,39 +233,6 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
         }}
         initialSubject={activeSubject}
       />
-      {activeSubject && (
-        <div className="search-utilities">
-          <button
-            className="text-button favorite-action"
-            disabled={favoritesBusy}
-            onClick={() =>
-              void changeFavorite(
-                activeSubject,
-                favorites.some((s) => s.code === activeSubject.code),
-              )
-            }
-          >
-            <Star size={15} />
-            {favorites.some((s) => s.code === activeSubject.code) ? '取消收藏' : '收藏科目'}
-          </button>
-          <details className="search-options">
-            <summary>保存位置</summary>
-            <div>
-              <span className="save-path">
-                保存到：{settings?.download_dir || '保存位置待读取'}
-              </span>
-              <button className="text-button" onClick={() => setPage('settings')}>
-                修改保存位置
-              </button>
-            </div>
-          </details>
-          {favoritesError && (
-            <p className="precheck-error" role="alert">
-              {favoritesError}
-            </p>
-          )}
-        </div>
-      )}
       {activeSubject && !precise && (!result || showingLocal) && (
         <div hidden={showingLocal}>
           <PaperMatrix
@@ -346,7 +395,6 @@ export function SearchPage({ model }: { model: PaperWorkspace }) {
           )}
         </section>
       )}
-      <LocalLibrary onOpen={openLocalLibrary} />
     </>
   );
 }

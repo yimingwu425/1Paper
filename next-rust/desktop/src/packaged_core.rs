@@ -137,10 +137,26 @@ fn default_app_data_dir(app_data_dir: Option<PathBuf>) -> Result<PathBuf, Box<dy
 }
 
 pub struct PackagedCore(Mutex<Option<Child>>, pub Url);
+fn resolve_default_download_dir(download_dir: Option<PathBuf>, fallback: &Path) -> PathBuf {
+    if let Some(dir) = download_dir {
+        return dir;
+    }
+    #[cfg(windows)]
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        return PathBuf::from(profile).join("Downloads").join("1Paper");
+    }
+    #[cfg(not(windows))]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join("Downloads").join("1Paper");
+    }
+    fallback.to_path_buf()
+}
+
 impl PackagedCore {
     pub fn start(
         resource_dir: Option<PathBuf>,
         app_data_dir: Option<PathBuf>,
+        download_dir: Option<PathBuf>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let Some((core, web_dir)) = resolve_packaged_assets(resource_dir.as_deref()) else {
             if has_incomplete_bundle(resource_dir.as_deref()) {
@@ -158,8 +174,10 @@ impl PackagedCore {
         let data = std::env::var_os("CPAPER_DATA_DIR")
             .map(Into::into)
             .unwrap_or_else(|| base.join("downloads"));
+        let default_downloads = resolve_default_download_dir(download_dir, &data);
         fs::create_dir_all(&data)?;
         fs::create_dir_all(&base)?;
+        let _ = fs::create_dir_all(&default_downloads);
         let log_path = base.join("core.log");
         let log = fs::OpenOptions::new()
             .create(true)
@@ -169,6 +187,7 @@ impl PackagedCore {
         let ready = temp.0.join("origin");
         let child = launch_command(&core, &ready)
             .env("CPAPER_DATA_DIR", data)
+            .env("CPAPER_DEFAULT_DOWNLOAD_DIR", default_downloads)
             .env("CPAPER_WEB_DIR", web_dir)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
@@ -244,7 +263,7 @@ mod tests {
     }
     #[test]
     fn developer_mode_does_not_spawn_a_sidecar() {
-        let core = PackagedCore::start(None, None).unwrap();
+        let core = PackagedCore::start(None, None, None).unwrap();
         assert!(core.0.lock().unwrap().is_none());
     }
     #[test]

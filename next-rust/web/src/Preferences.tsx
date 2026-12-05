@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { FolderOpen, Star, Trash2, ArrowRight, RefreshCw } from 'lucide-react';
+import { FolderOpen, Star, Sun, Trash2, ArrowRight } from 'lucide-react';
 import { request, subjectLabel, Subject } from './api';
 import { InfoTip } from './InfoTip';
-import { LegacyImport } from './LegacyData';
 import { SourceSettings } from './SourceSettings';
+import { ThemeControl } from './ThemeControl';
 import { Settings, saveSettings, chooseDirectory } from './settings';
 export type { Settings } from './settings';
 export { saveSettings } from './settings';
@@ -162,18 +162,23 @@ export function SaveDirectory({
 export function SettingsPage({
   settings,
   onSaved,
-  onLegacyImported,
 }: {
   settings: Settings | null;
   onSaved: (s: Settings) => void;
-  onLegacyImported: () => void;
+  onLegacyImported?: () => void;
 }) {
   return (
     <section className="workspace settings-page">
       <h1>设置</h1>
+      <section className="appearance-settings">
+        <div className="field-heading">
+          <Sun size={18} />
+          <h2>外观</h2>
+        </div>
+        <ThemeControl storageKey="cpaper.1mdesign.theme" />
+      </section>
       <SaveDirectory settings={settings} onSaved={onSaved} />
       <SourceSettings settings={settings} onSaved={onSaved} />
-      <LegacyImport onImported={onLegacyImported} />
     </section>
   );
 }
@@ -183,7 +188,6 @@ export function FavoritesPage({
   onOpen,
   busy,
   error,
-  onLegacy,
   onSearch,
 }: {
   favorites: Subject[];
@@ -191,16 +195,13 @@ export function FavoritesPage({
   onOpen: (s: Subject) => void;
   busy: boolean;
   error: string;
-  onLegacy: () => void;
+  onLegacy?: () => void;
   onSearch: () => void;
 }) {
   return (
     <section className="workspace favorites-page">
       <div className="page-heading">
         <h1>收藏科目</h1>
-        <button className="secondary" onClick={onLegacy}>
-          导入旧版收藏
-        </button>
       </div>
       {error && (
         <p className="precheck-error" role="alert">

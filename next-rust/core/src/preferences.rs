@@ -25,18 +25,29 @@ pub(super) struct Favorite {
     code: String,
     name: String,
 }
+fn default_download_dir(app: &App) -> PathBuf {
+    std::env::var_os("CPAPER_DEFAULT_DOWNLOAD_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| app.root.clone())
+}
 pub(super) async fn read_settings(app: &App) -> Result<Settings, ErrApi> {
     let path = app.root.join(".settings.json");
     if !path.exists() {
         tokio::fs::create_dir_all(&app.root)
             .await
             .map_err(upstream)?;
+        let candidate = default_download_dir(app);
+        let resolved = match tokio::fs::create_dir_all(&candidate).await {
+            Ok(()) => tokio::fs::canonicalize(&candidate).await.ok(),
+            Err(_) => None,
+        };
+        let dir = match resolved {
+            Some(path) => path,
+            None => tokio::fs::canonicalize(&app.root).await.map_err(upstream)?,
+        };
         return Ok(Settings {
-            download_dir: tokio::fs::canonicalize(&app.root)
-                .await
-                .map_err(upstream)?
-                .to_string_lossy()
-                .into(),
+            download_dir: dir.to_string_lossy().into(),
             merge_folders: false,
             download_concurrency: default_concurrency(),
             requests_per_second: default_rate(),

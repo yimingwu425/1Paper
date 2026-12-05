@@ -76,6 +76,72 @@
   --card-shadow: 0 18px 48px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.08);
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --canvas: #08090c;
+    --surface: rgb(255 255 255 / 0.048);
+    --surface-strong: rgb(14 19 30 / 0.92);
+    --inset: rgb(6 8 13 / 0.56);
+    --subtle: rgb(255 255 255 / 0.06);
+    --line: rgb(255 255 255 / 0.1);
+    --line-strong: rgb(255 255 255 / 0.2);
+    --text: #f5f7fb;
+    --muted: rgb(226 234 248 / 0.64);
+    --accent: #7a96ff;
+    --accent-solid: #4d6bfe;
+    --accent-fill: rgb(77 107 254 / 0.2);
+    --accent-border: rgb(118 144 255 / 0.55);
+    --on-accent-fill: #e8eeff;
+    --glint: #cec8bb;
+    --primary-bg: #ffffff;
+    --primary-fg: #08090c;
+    --primary-hover: #e7eeff;
+    --error: #ffb4ab;
+    --error-fill: rgb(180 35 24 / 0.24);
+    --error-border: rgb(255 180 171 / 0.22);
+    --okay: #8ce2b6;
+    --okay-fill: rgb(22 115 75 / 0.24);
+    --okay-border: rgb(140 226 182 / 0.22);
+    --nav-bg: rgb(8 10 15 / 0.58);
+    --nav-selected: rgb(255 255 255 / 0.11);
+    --nav-selected-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+    --overlay: rgb(4 6 10 / 0.76);
+    --shadow: 0 24px 64px rgb(0 0 0 / 0.52);
+    --card-shadow: 0 18px 48px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  }
+  :root:not([data-theme='light']) body::before {
+    background:
+      radial-gradient(ellipse 68% 58% at 84% 12%, rgb(66 116 184 / 0.4), transparent 64%),
+      radial-gradient(ellipse 56% 54% at 58% 50%, rgb(32 74 126 / 0.34), transparent 62%),
+      radial-gradient(ellipse 46% 36% at 88% 76%, rgb(206 200 187 / 0.14), transparent 58%),
+      radial-gradient(ellipse 44% 48% at 14% 84%, rgb(77 107 254 / 0.15), transparent 60%),
+      linear-gradient(155deg, #06080d 0%, #0b1220 52%, #070a10 100%);
+  }
+  :root:not([data-theme='light'])
+    :where(input:not([type='checkbox'], [type='radio'], [type='file']), select) {
+    background: rgb(255 255 255 / 0.07);
+    border-color: rgb(255 255 255 / 0.14);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+  }
+  :root:not([data-theme='light']) .secondary {
+    background: rgb(255 255 255 / 0.08);
+    border-color: rgb(255 255 255 / 0.14);
+    box-shadow: none;
+  }
+  :root:not([data-theme='light']) select option {
+    background: #101725;
+    color: #f5f7fb;
+  }
+  :root:not([data-theme='light']) :where(input[type='checkbox']) {
+    background: rgb(255 255 255 / 0.08);
+  }
+  :root:not([data-theme='light']) :where(.text-button, .icon-button):hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.1);
+    box-shadow: none;
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -503,25 +569,18 @@ select option {
     color 150ms ease;
 }
 .im-theme-control:hover,
-.im-theme-control:focus-within {
+.im-theme-control:focus-visible {
   opacity: 1;
   background: var(--subtle);
+  border-color: transparent;
   color: var(--text);
 }
-.im-theme-control select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  min-block-size: 0;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  cursor: pointer;
+.im-theme-select {
+  display: inline-flex;
+  justify-self: start;
 }
-.im-theme-control:focus-within {
-  outline: 2px solid var(--accent-solid);
-  outline-offset: 2px;
+.im-theme-select select {
+  min-inline-size: 10rem;
 }
 .sidebar :focus-visible {
   outline-color: var(--accent-solid);

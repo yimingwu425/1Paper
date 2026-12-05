@@ -36,7 +36,12 @@ fn main() {
         .setup(|app| {
             let resource_dir = app.path().resource_dir().ok();
             let app_data_dir = app.path().app_data_dir().ok();
-            let url = match packaged_core::PackagedCore::start(resource_dir, app_data_dir) {
+            let download_dir = app.path().download_dir().ok().map(|d| d.join("1Paper"));
+            let url = match packaged_core::PackagedCore::start(
+                resource_dir,
+                app_data_dir,
+                download_dir,
+            ) {
                 Ok(core) => {
                     let url = core.1.clone();
                     app.manage(core);

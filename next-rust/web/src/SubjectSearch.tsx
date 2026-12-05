@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, RefreshCw, Search } from 'lucide-react';
+import { ArrowRight, RefreshCw, Search } from 'lucide-react';
 import { request, resolveSubject, subjectLabel, Subject } from './api';
 import { useCatalogue } from './useCatalogue';
 import { SubjectFlow } from './SubjectFlow';
@@ -16,8 +16,6 @@ export function SubjectSearch({
   loading,
   compact,
   precise,
-  localOpen = false,
-  onMode,
   onSearch,
   onInvalidate,
   onSelected,
@@ -26,8 +24,6 @@ export function SubjectSearch({
   loading: boolean;
   compact: boolean;
   precise: boolean;
-  localOpen?: boolean;
-  onMode: (precise: boolean) => void;
   onSearch: (query: SearchQuery) => void;
   onInvalidate: () => void;
   onSelected?: (s: Subject | null) => void;
@@ -52,8 +48,7 @@ export function SubjectSearch({
     [manualSeason, setManualSeason] = useState(false);
   const availabilityId = useRef(0),
     controller = useRef<AbortController | null>(null);
-  const yearInput = useRef<HTMLSelectElement>(null),
-    focusYear = useRef(false);
+  const yearInput = useRef<HTMLSelectElement>(null);
   function chooseYear(value: string) {
     invalidate();
     setYear(value);
@@ -61,13 +56,17 @@ export function SubjectSearch({
     setSeasons([]);
   }
   useEffect(() => {
-    if (subject && precise && focusYear.current) {
+    if (subject && precise) {
       yearInput.current?.focus();
-      focusYear.current = false;
     }
   }, [subject, precise]);
   useEffect(() => {
-    if (initialSubject && initialSubject.code !== subject?.code) {
+    if (!initialSubject) {
+      setSubject(null);
+      setQuery('');
+      setSeason('');
+      setSeasons([]);
+    } else if (initialSubject.code !== subject?.code) {
       setSubject(initialSubject);
       setQuery(initialSubject.code + ' · ' + subjectLabel(initialSubject));
     }
@@ -137,67 +136,11 @@ export function SubjectSearch({
     (s) => !normalized || s.code.includes(normalized) || s.name.toLowerCase().includes(normalized),
   );
   const available = seasons.find((s) => s.season === season)?.status === 'available';
-  return (
-    <section className={'hero ' + (compact ? 'compact ' : '') + (subject ? 'has-subject' : '')}>
-      {!compact && (
-        <header className="paper-masthead">
-          <h1>找卷</h1>
-        </header>
-      )}
-      {compact && <h1>找卷</h1>}
-      <div className={subject ? 'query-panel selected' : 'query-panel'}>
-        <form
-          className="search-hero"
-          onSubmit={(e) => {
-            e.preventDefault();
-            choose(subject ? subject.code : query);
-          }}
-        >
-          <Search size={21} />
-          <input
-            id="paper-subject-query"
-            aria-label="科目名称或代码"
-            placeholder="搜索题源科目名称或四位代码"
-            value={query}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229))
-                e.preventDefault();
-            }}
-            onChange={(e) => {
-              invalidate();
-              setQuery(e.target.value);
-              setSubject(null);
-              onSelected?.(null);
-              setSeason('');
-              setSeasons([]);
-            }}
-          />
-          <button aria-label="确认科目" type="submit">
-            {subject ? <Check size={19} /> : <ArrowRight size={21} />}
-          </button>
-        </form>
-        {subject && (
-          <div className="search-mode" role="group" aria-label="查卷方式">
-            <button
-              type="button"
-              aria-pressed={!precise && !localOpen}
-              onClick={() => onMode(false)}
-            >
-              试卷矩阵
-            </button>
-            <button
-              type="button"
-              aria-pressed={precise}
-              onClick={() => {
-                focusYear.current = true;
-                onMode(true);
-              }}
-            >
-              按单季查找
-            </button>
-          </div>
-        )}
-        {subject && precise && (
+  if (subject) {
+    if (!precise) return null;
+    return (
+      <section className="hero compact has-subject">
+        <div className="query-panel selected">
           <div className="conditions">
             <div className="year-choice">
               <span>年份</span>
@@ -277,8 +220,6 @@ export function SubjectSearch({
               {loading ? <RefreshCw className="spin" size={17} /> : <ArrowRight size={17} />}
             </button>
           </div>
-        )}
-        {subject && precise && (
           <details
             className="query-details"
             open={detailsOpen}
@@ -326,29 +267,67 @@ export function SubjectSearch({
             </label>
             <p className="query-scope">仅核对 {year} 年，不代表最新收录年份。</p>
           </details>
-        )}
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section className={'hero ' + (compact ? 'compact ' : '')}>
+      {!compact && (
+        <header className="paper-masthead">
+          <h1>找卷</h1>
+        </header>
+      )}
+      {compact && <h1>找卷</h1>}
+      <div className="query-panel">
+        <form
+          className="search-hero"
+          onSubmit={(e) => {
+            e.preventDefault();
+            choose(query);
+          }}
+        >
+          <Search size={21} />
+          <input
+            id="paper-subject-query"
+            aria-label="科目名称或代码"
+            placeholder="搜索题源科目名称或四位代码"
+            value={query}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229))
+                e.preventDefault();
+            }}
+            onChange={(e) => {
+              invalidate();
+              setQuery(e.target.value);
+              setSubject(null);
+              onSelected?.(null);
+              setSeason('');
+              setSeasons([]);
+            }}
+          />
+          <button aria-label="确认科目" type="submit">
+            <ArrowRight size={21} />
+          </button>
+        </form>
       </div>
-      {!subject && (
-        <>
-          <SubjectFlow subjects={suggestions} filtered={!!normalized} onChoose={choose} />
-          {catalogueError && (
-            <p className="catalogue-note" role="alert">
-              题源目录暂不可用：{catalogueError}。仍可手输四位代码。
-            </p>
-          )}
-          {catalogueWarning && (
-            <p className="catalogue-note" role="status">
-              {catalogueWarning}
-            </p>
-          )}
-          {catalogueLoading && <p role="status">正在读取科目目录…</p>}
-          {(catalogueError || catalogueWarning) && (
-            <button className="text-button" onClick={reloadCatalogue}>
-              <RefreshCw size={13} />
-              重新读取目录
-            </button>
-          )}
-        </>
+      <SubjectFlow subjects={suggestions} filtered={!!normalized} onChoose={choose} />
+      {catalogueError && (
+        <p className="catalogue-note" role="alert">
+          题源目录暂不可用：{catalogueError}。仍可手输四位代码。
+        </p>
+      )}
+      {catalogueWarning && (
+        <p className="catalogue-note" role="status">
+          {catalogueWarning}
+        </p>
+      )}
+      {catalogueLoading && <p role="status">正在读取科目目录…</p>}
+      {(catalogueError || catalogueWarning) && (
+        <button className="text-button" onClick={reloadCatalogue}>
+          <RefreshCw size={13} />
+          重新读取目录
+        </button>
       )}
       {error && (
         <p className="precheck-error" role="alert">

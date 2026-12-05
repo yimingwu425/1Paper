@@ -279,34 +279,33 @@ it('offers an explicit directory retry without auto-searching after an upstream 
   expect(calls).toBe(2);
   expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]).includes('/api/search'))).toBe(false);
 });
-it('shows a source-prefixed subject code only once in the selected query', async () => {
+it('shows a source-prefixed subject code only once in the subject header without a redundant search box', async () => {
   vi.mocked(fetch).mockImplementation(async (url) =>
     String(url).includes('/catalog/subjects')
-      ? response({ subjects: [{ code: '0450', name: '0450 - 商学 (IGCSE)' }] })
+      ? response({ subjects: [{ code: '0450', name: '0450 - 商学 (IGCSE) - 🔥视频课速通🔥' }] })
       : baseline(url),
   );
   render(<App />);
-  fireEvent.click(await screen.findByRole('button', { name: '商学 (IGCSE) 0450' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: '商学 (IGCSE) - 🔥视频课速通🔥 0450' }),
+  );
+  expect(screen.getByRole('heading', { name: '0450 商学' })).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: '科目名称或代码' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '按单季查找' }));
   await waitFor(() =>
     expect((screen.getByRole('button', { name: '查找试卷' }) as HTMLButtonElement).disabled).toBe(
       false,
     ),
   );
-  expect((screen.getByRole('textbox', { name: '科目名称或代码' }) as HTMLInputElement).value).toBe(
-    '0450 · 商学 (IGCSE)',
-  );
   expect(document.querySelector('.subject-confirmed')).toBeNull();
   expect((document.querySelector('.query-details') as HTMLDetailsElement).open).toBe(false);
 });
-it('keeps secondary save options available without a permanent path row', async () => {
+it('keeps the subject page free of save-path clutter and returns to search cleanly', async () => {
   render(<App />);
   await choose();
-  const options = document.querySelector('.search-options') as HTMLDetailsElement;
-  expect(options.open).toBe(false);
-  options.open = true;
-  fireEvent.click(screen.getByRole('button', { name: '修改保存位置' }));
-  expect(screen.getByRole('heading', { name: '设置' })).toBeTruthy();
+  expect(document.querySelector('.search-options')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '返回找卷' }));
+  expect(await screen.findByRole('textbox', { name: '科目名称或代码' })).toBeTruthy();
 });
 it('offers the complete returned catalogue, including entries beyond the old 24-card limit', async () => {
   const catalogue = Array.from({ length: 43 }, (_, i) => ({
@@ -348,145 +347,10 @@ it('uses only the matrix by default and contacts availability only after a mode 
   expect(screen.queryByRole('table')).toBeNull();
 });
 
-const localGroup = {
-  ...group,
-  files: group.files.map((file) => ({
-    ...file,
-    id: 'local~' + file.id,
-    source: 'local',
-    source_url: '1product-local:sha256:' + '0'.repeat(64),
-  })),
-};
-function mockLocalLibrary(groups: unknown[]) {
-  vi.mocked(fetch).mockImplementation(async (url) =>
-    String(url) === '/api/library/local' ? response({ source: 'local', groups }) : baseline(url),
-  );
-}
-function openLocalLibrary() {
-  const box = screen.getByText('本地试卷文件夹').closest('details')!;
-  box.open = true;
-  fireEvent.click(screen.getByRole('button', { name: '打开本地题库' }));
-}
-
-it('returns from the local library to the existing matrix without clearing its draft or querying again', async () => {
-  mockLocalLibrary([localGroup]);
-  render(<App />);
-  fireEvent.click(await screen.findByText('数学'));
-  await screen.findByRole('table');
-  const matrix = screen.getByRole('heading', { name: /9709 · 年份/ });
-  const year = screen.getByLabelText<HTMLInputElement>('目录起始年');
-  const draft = String(Number(year.value) - 1);
-  fireEvent.change(year, { target: { value: draft } });
-  openLocalLibrary();
-  const local = await screen.findByRole('heading', { name: '本地题库' });
-  expect(document.activeElement).toBe(local);
-  expect(screen.queryByRole('table')).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: /选择 9709_s23_qp/ }));
-  fireEvent.click(screen.getByRole('button', { name: '返回试卷矩阵' }));
-  expect(screen.queryByRole('heading', { name: '本地题库' })).toBeNull();
-  expect(document.activeElement).toBe(matrix);
-  expect(screen.getByRole('table')).toBeTruthy();
-  expect(screen.getByLabelText<HTMLInputElement>('目录起始年').value).toBe(draft);
-  expect(
-    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/catalog/matrix')),
-  ).toHaveLength(1);
-  openLocalLibrary();
-  expect(
-    (await screen.findByRole<HTMLInputElement>('checkbox', { name: /选择 9709_s23_qp/ })).checked,
-  ).toBe(false);
-});
-
-it('can close an empty local library without choosing a subject', async () => {
-  mockLocalLibrary([]);
+it('omits the bottom-right local library trigger from the search screen', async () => {
   render(<App />);
   await screen.findByRole('textbox', { name: '科目名称或代码' });
-  openLocalLibrary();
-  const back = await screen.findByRole('button', { name: '返回找卷' });
-  expect(screen.getByRole('heading', { name: '未找到试卷' })).toBeTruthy();
-  fireEvent.click(back);
-  expect(screen.queryByRole('heading', { name: '本地题库' })).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '科目名称或代码' }));
-  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/catalog/matrix'))).toBe(
-    false,
-  );
-});
-
-it('opens local PDFs and submits merge-print even with FrankCIE unavailable', async () => {
-  const pdf = () => new Response('%PDF-1.7', { headers: { 'content-type': 'application/pdf' } });
-  const merge = vi.fn(() => pdf());
-  const createUrl = vi.fn(() => 'blob:local');
-  const anchor = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-  vi.stubGlobal(
-    'URL',
-    Object.assign(class extends URL {}, {
-      createObjectURL: createUrl,
-      revokeObjectURL: vi.fn(),
-    }),
-  );
-  vi.mocked(fetch).mockImplementation(async (url, init) => {
-    const path = String(url);
-    if (path === '/api/catalog/subjects') return response({ error: 'FrankCIE 离线' }, 502);
-    if (path === '/api/library/local') return response({ source: 'local', groups: [localGroup] });
-    if (path === '/api/preview/local~9709_s23_qp_12.pdf') return pdf();
-    if (path === '/api/exports/merge-save') return new Response(null, { status: 404 });
-    if (path === '/api/exports/merge') {
-      expect(init?.method).toBe('POST');
-      expect(JSON.parse(String(init?.body))).toEqual({
-        filenames: ['9709_s23_qp_12.pdf'],
-        order: 'qp_first',
-      });
-      return merge();
-    }
-    return baseline(url);
-  });
-  try {
-    render(<App />);
-    await screen.findByText(/题源目录暂不可用：FrankCIE 离线/);
-    openLocalLibrary();
-    fireEvent.click(await screen.findByRole('button', { name: /^预览题卷 / }));
-    await screen.findByRole('dialog');
-    await waitFor(() => expect(createUrl).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByLabelText('关闭预览'));
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 9709_s23_qp_12.pdf' }));
-    fireEvent.change(screen.getByLabelText('合卷顺序'), { target: { value: 'qp_first' } });
-    fireEvent.click(screen.getByRole('button', { name: '合卷导出 PDF（1）' }));
-    await waitFor(() => expect(anchor).toHaveBeenCalledTimes(1));
-    expect(merge).toHaveBeenCalledTimes(1);
-  } finally {
-    anchor.mockRestore();
-  }
-});
-
-it('removes a confirmed local file and its merge selection only after DELETE succeeds', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
-  const name = localGroup.files[0].filename;
-  let attempts = 0;
-  vi.mocked(fetch).mockImplementation(async (url, init) => {
-    if (url === '/api/library/local') return response({ groups: [localGroup] });
-    if (url === '/api/library/local/' + name && init?.method === 'DELETE') {
-      return ++attempts === 1 ? response({ error: '文件占用' }, 409) : response({ deleted: name });
-    }
-    return baseline(url);
-  });
-  try {
-    render(<App />);
-    await screen.findByText('数学');
-    openLocalLibrary();
-    const remove = await screen.findByRole('button', { name: '移除 ' + name });
-    fireEvent.click(screen.getByLabelText('选择 ' + name));
-    fireEvent.click(remove);
-    expect(attempts).toBe(0);
-    fireEvent.click(remove);
-    await screen.findByText('文件占用');
-    fireEvent.click(remove);
-    await waitFor(() => expect(screen.queryByRole('button', { name: '移除 ' + name })).toBeNull());
-    expect(screen.getByRole('button', { name: '合卷导出 PDF（0）' })).toHaveProperty(
-      'disabled',
-      true,
-    );
-  } finally {
-    confirm.mockRestore();
-  }
+  expect(screen.queryByText('本地试卷文件夹')).toBeNull();
 });
 
 it('filters downloads, verifies files, opens Finder and shows queue history without duplicate initial reads', async () => {

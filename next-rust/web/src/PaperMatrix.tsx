@@ -105,9 +105,6 @@ export function PaperMatrix({
   );
   return (
     <section className="results paper-matrix">
-      <h2 id="paper-matrix-title" tabIndex={-1}>
-        {subject.code} · 年份 × 考季 × 卷别
-      </h2>
       <form
         className="matrix-range"
         onSubmit={(e) => {
@@ -159,7 +156,6 @@ export function PaperMatrix({
       )}
       {rows && (
         <>
-          <p className="quiet">点格子展开变体；点卷别标题批量选择已收录原件。</p>
           <div className="matrix-scroll" tabIndex={0} aria-label="试卷矩阵">
             <table>
               <thead>
@@ -168,7 +164,7 @@ export function PaperMatrix({
                   {columns.map((col) => (
                     <th key={col} scope="col">
                       <button
-                        className="secondary"
+                        className="matrix-col-head"
                         aria-label={`批选 ${title(col)}`}
                         aria-expanded={bulk === col}
                         disabled={!columnFiles(col).length}
@@ -201,7 +197,7 @@ export function PaperMatrix({
                         <td key={col}>
                           {available.length ? (
                             <button
-                              className="secondary"
+                              className="matrix-cell"
                               aria-label={`${row.year} ${row.season} ${title(col)} ${badges.join(' ')}`}
                               aria-pressed={selected?.row === row && selected?.column === col}
                               onClick={() => {
@@ -214,9 +210,9 @@ export function PaperMatrix({
                               ))}
                             </button>
                           ) : row.status === 'unknown' || row.error ? (
-                            '?'
+                            <span className="matrix-empty">?</span>
                           ) : (
-                            '—'
+                            <span className="matrix-empty">—</span>
                           )}
                         </td>
                       );

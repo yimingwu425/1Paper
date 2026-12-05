@@ -49,7 +49,15 @@ export function App() {
       >
         跳到主要内容
       </a>
-      <PaperSidebar page={page} setPage={setPage} inert={!!downloadPlan || !!preview} />
+      <PaperSidebar
+        page={page}
+        setPage={setPage}
+        onResetSearch={() => {
+          model.invalidateInputs();
+          setActiveSubject(null);
+        }}
+        inert={!!downloadPlan || !!preview}
+      />
       <main
         id="pd-main"
         tabIndex={-1}

@@ -4,7 +4,6 @@ import { useCatalogue } from './useCatalogue';
 import { request } from './api';
 import { MergePrint } from './MergePrint';
 import { QueuePanel, jobStatusLabel } from './QueuePanel';
-import { LegacyHistory } from './LegacyData';
 import type { PaperWorkspace } from './usePaperWorkspace';
 
 type JobSummary = { id: string; status: string; total: number; completed: number; failed: number };
@@ -275,10 +274,6 @@ export function DownloadsPage({ model }: { model: PaperWorkspace }) {
       )}
       {!!downloads.length && !filtered.length && <p className="empty">没有匹配的下载记录。</p>}
       <QueueHistory revision={queueRevision} />
-      <details className="legacy-history-section">
-        <summary>旧版下载记录</summary>
-        <LegacyHistory onImport={() => setPage('settings')} />
-      </details>
     </section>
   );
 }
