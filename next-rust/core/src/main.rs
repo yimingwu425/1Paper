@@ -168,12 +168,8 @@ async fn lookup(app: &App, id: &str) -> Result<Paper, ErrApi> {
     })
 }
 async fn pdf(app: &App, p: &Paper) -> Result<Vec<u8>, ErrApi> {
-    if let Some(saved) = cached_saved(app, p).await? {
-        let path = saved["path"].as_str().ok_or_else(|| bad("缓存路径缺失"))?;
-        let bytes = tokio::fs::read(path).await.map_err(upstream)?;
-        if format!("{:x}", Sha256::digest(&bytes)) == saved["sha256"].as_str().unwrap_or("") {
-            return Ok(bytes);
-        }
+    if let Some((_, bytes)) = cached_saved_bytes(app, p).await? {
+        return Ok(bytes);
     }
     if p.source == "local" {
         return local_library::read_pdf(app, p).await;

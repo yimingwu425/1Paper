@@ -221,6 +221,32 @@ pub(super) struct DirectoryRequest {
     path: Option<PathBuf>,
 }
 
+pub(super) fn is_question_export_folder_name(name: &str) -> bool {
+    let Some(suffix) = name.strip_prefix("1Question-导入包-") else {
+        return false;
+    };
+    if suffix.parse::<u128>().is_ok() {
+        return true;
+    }
+    let bytes = suffix.as_bytes();
+    if bytes.len() < 13 || bytes[8] != b'-' {
+        return false;
+    }
+    if !bytes[..8].iter().all(u8::is_ascii_digit) || !bytes[9..13].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    if bytes.len() == 13 {
+        return true;
+    }
+    if bytes[13] != b'-' {
+        return false;
+    }
+    let counter = &suffix[14..];
+    (1..=4).contains(&counter.len())
+        && counter.bytes().all(|b| b.is_ascii_digit())
+        && counter.parse::<u32>().is_ok_and(|n| n >= 2)
+}
+
 #[cfg(target_os = "macos")]
 pub(super) async fn open_directory(
     State(app): State<App>,
@@ -237,8 +263,7 @@ pub(super) async fn open_directory(
             || !selected
                 .file_name()
                 .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_prefix("1Question-导入包-"))
-                .is_some_and(|v| v.parse::<u128>().is_ok())
+                .is_some_and(is_question_export_folder_name)
             || tokio::fs::canonicalize(&selected).await.map_err(upstream)? != selected
         {
             return Err(bad("不是当前保存位置下的导入包"));
@@ -320,6 +345,20 @@ mod settings_tests {
                 "download_concurrency":3,"requests_per_second":7
             })
         );
+        assert!(is_question_export_folder_name(
+            "1Question-导入包-1735096800000000000"
+        ));
+        assert!(is_question_export_folder_name(
+            "1Question-导入包-20261225-0320"
+        ));
+        assert!(is_question_export_folder_name(
+            "1Question-导入包-20261225-0320-2"
+        ));
+        assert!(!is_question_export_folder_name("1Question-导入包-"));
+        assert!(!is_question_export_folder_name(
+            "1Question-导入包-20261225-0320-1"
+        ));
+        assert!(!is_question_export_folder_name("1Question-导入包-../etc"));
     }
 }
 
@@ -384,8 +423,7 @@ pub(super) async fn open_directory(
             || !selected
                 .file_name()
                 .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_prefix("1Question-导入包-"))
-                .is_some_and(|v| v.parse::<u128>().is_ok())
+                .is_some_and(is_question_export_folder_name)
             || tokio::fs::canonicalize(&selected).await.map_err(upstream)? != selected
         {
             return Err(bad("不是当前保存位置下的导入包"));

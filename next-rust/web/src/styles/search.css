@@ -1,7 +1,6 @@
 /* Subject picker, filtered results and the scroll-contained exam matrix. */
 .search-workspace {
   position: relative;
-  isolation: isolate;
 }
 .search-workspace:has(.hero:not(.compact)) {
   min-block-size: 100dvh;
@@ -40,19 +39,17 @@
   color: var(--muted);
 }
 .paper-favorites strong {
-  font-weight: 550;
+  font-weight: 500;
   color: var(--muted);
 }
 .paper-favorites > button {
   min-block-size: 32px;
   padding: 5px 13px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
-  background: var(--surface);
+  background: var(--pill-bg);
   color: var(--text);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--pill-border);
 }
 .paper-favorites > button:hover:not(:disabled) {
   background: var(--accent-fill);
@@ -91,7 +88,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  opacity: 0.44;
+  opacity: 0.62;
   transition:
     opacity 150ms ease,
     background-color 150ms ease,
@@ -144,19 +141,13 @@
 }
 .paper-masthead h1 {
   font-size: clamp(32px, 4.2vw, 44px);
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
   margin-block-end: 8px;
   color: var(--text);
 }
-:root[data-theme='dark'] .paper-masthead h1 {
-  background: linear-gradient(180deg, #ffffff 35%, #c5d4ec 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
 .paper-masthead p {
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: 15px;
   margin-block-end: 0;
 }
 .query-panel,
@@ -333,8 +324,6 @@
   background: var(--surface-strong);
   border: 1px solid var(--line);
   box-shadow: 0 2px 8px rgb(15 23 42 / 0.04);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 .subject-suggestions button:hover:not(:disabled) {
   background: var(--accent-fill);
@@ -461,7 +450,7 @@
 .subject-title-row h1 {
   margin: 0;
   font-size: clamp(28px, 3.4vw, 36px);
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
 }
 .favorite-star {
   color: var(--muted);

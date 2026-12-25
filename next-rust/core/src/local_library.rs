@@ -15,10 +15,42 @@ pub(super) fn digest(p: &Paper) -> Option<&str> {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
     .then_some(hash)
 }
+type LibraryCacheEntry = ((std::time::SystemTime, u64), BTreeMap<String, Paper>);
+static LOCAL_INDEX_CACHE: OnceLock<std::sync::Mutex<HashMap<PathBuf, LibraryCacheEntry>>> =
+    OnceLock::new();
+
+fn local_index_cache() -> &'static std::sync::Mutex<HashMap<PathBuf, LibraryCacheEntry>> {
+    LOCAL_INDEX_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+fn invalidate_local_cache(path: &std::path::Path) {
+    local_index_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(path);
+}
+
 async fn index(app: &App) -> Result<BTreeMap<String, Paper>, ErrApi> {
     let path = app.root.join(".local-library-v1.json");
-    if !path.try_exists().map_err(upstream)? {
-        return Ok(Default::default());
+    let meta = match tokio::fs::symlink_metadata(&path).await {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            invalidate_local_cache(&path);
+            return Ok(Default::default());
+        }
+        Err(e) => return Err(upstream(e)),
+    };
+    let stamp = meta.modified().ok().map(|mtime| (mtime, meta.len()));
+    if let Some(stamp) = stamp {
+        if let Some((cached_stamp, cached_rows)) = local_index_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&path)
+        {
+            if *cached_stamp == stamp {
+                return Ok(cached_rows.clone());
+            }
+        }
     }
     let rows: BTreeMap<String, Paper> = read_control(&path).await?;
     if rows
@@ -26,6 +58,15 @@ async fn index(app: &App) -> Result<BTreeMap<String, Paper>, ErrApi> {
         .any(|(k, p)| k != &p.filename || digest(p).is_none())
     {
         return Err(bad("本地目录记录无效"));
+    }
+    if let Some(stamp) = stamp {
+        let mut cache = local_index_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if cache.len() >= 32 {
+            cache.clear();
+        }
+        cache.insert(path, (stamp, rows.clone()));
     }
     Ok(rows)
 }
@@ -85,7 +126,9 @@ pub(super) async fn upload(
     }
     if !duplicate {
         idx.insert(name, paper.clone());
-        write_control(&app.root.join(".local-library-v1.json"), &idx).await?
+        let index_path = app.root.join(".local-library-v1.json");
+        write_control(&index_path, &idx).await?;
+        invalidate_local_cache(&index_path);
     }
     app.files
         .lock()
@@ -132,7 +175,9 @@ pub(super) async fn delete(
     let paper = rows
         .remove(&name)
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "本地题库没有此文件"))?;
-    write_control(&app.root.join(".local-library-v1.json"), &rows).await?;
+    let index_path = app.root.join(".local-library-v1.json");
+    write_control(&index_path, &rows).await?;
+    invalidate_local_cache(&index_path);
     app.files.lock().await.remove(&paper.id);
     if !rows.values().any(|p| p.source_url == paper.source_url) {
         let path = app

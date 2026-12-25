@@ -14,6 +14,7 @@ type Transfer = {
   filename: string;
   path: string;
   sha256: string;
+  bytes?: number;
   status?: string;
 };
 export function usePaperWorkspace() {
