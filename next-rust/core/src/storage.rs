@@ -33,7 +33,7 @@ pub(super) async fn new_staging(
     Err(upstream("暂存命名发生连续冲突；保留已有文件"))
 }
 
-pub(super) async fn verified_pdf_at(path: &std::path::Path, hash: &str) -> Option<u64> {
+pub(super) async fn verified_pdf_bytes(path: &std::path::Path, hash: &str) -> Option<Vec<u8>> {
     let meta = tokio::fs::symlink_metadata(path).await.ok()?;
     if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 25 * 1024 * 1024 {
         return None;
@@ -45,7 +45,13 @@ pub(super) async fn verified_pdf_at(path: &std::path::Path, hash: &str) -> Optio
     {
         return None;
     }
-    Some(bytes.len() as u64)
+    Some(bytes)
+}
+
+pub(super) async fn verified_pdf_at(path: &std::path::Path, hash: &str) -> Option<u64> {
+    verified_pdf_bytes(path, hash)
+        .await
+        .map(|bytes| bytes.len() as u64)
 }
 pub(super) fn record_verifies_source(record: &Value, source_url: &str) -> bool {
     record["source_url"] == source_url
@@ -57,7 +63,10 @@ pub(super) fn record_verifies_source(record: &Value, source_url: &str) -> bool {
                     .any(|origin| origin["source_url"] == source_url)
             })
 }
-pub(super) async fn cached_saved(app: &App, p: &Paper) -> Result<Option<Value>, ErrApi> {
+pub(super) async fn cached_saved_bytes(
+    app: &App,
+    p: &Paper,
+) -> Result<Option<(Value, Vec<u8>)>, ErrApi> {
     let record_path = app.root.join(format!("{}.download.json", p.filename));
     if !record_path.exists() {
         return Ok(None);
@@ -73,15 +82,17 @@ pub(super) async fn cached_saved(app: &App, p: &Paper) -> Result<Option<Value>, 
     {
         return Ok(None);
     }
-    if verified_pdf_at(&path, record["sha256"].as_str().unwrap_or(""))
-        .await
-        .is_some()
-    {
-        return Ok(Some(
+    if let Some(bytes) = verified_pdf_bytes(&path, record["sha256"].as_str().unwrap_or("")).await {
+        return Ok(Some((
             json!({"filename":p.filename,"path":path,"sha256":record["sha256"],"reused_existing":true}),
-        ));
+            bytes,
+        )));
     }
     Ok(None)
+}
+
+pub(super) async fn cached_saved(app: &App, p: &Paper) -> Result<Option<Value>, ErrApi> {
+    Ok(cached_saved_bytes(app, p).await?.map(|(saved, _)| saved))
 }
 pub(super) async fn save(app: &App, p: &Paper) -> Result<Value, ErrApi> {
     if let Some(saved) = cached_saved(app, p).await? {
@@ -301,7 +312,7 @@ fn list_downloads(root: PathBuf, verify: bool) -> Result<Json<Value>, ErrApi> {
         }
         Err(e) => return Err(upstream(e)),
     };
-    let mut records = vec![];
+    let mut entries = Vec::new();
     for entry in dir {
         let entry = entry.map_err(upstream)?;
         let name = entry.file_name();
@@ -311,9 +322,12 @@ fn list_downloads(root: PathBuf, verify: bool) -> Result<Json<Value>, ErrApi> {
         if !entry.file_type().map_err(upstream)?.is_file() {
             continue;
         }
-        let mut record: Value =
+        let record: Value =
             serde_json::from_slice(&fs::read(entry.path()).map_err(upstream)?).map_err(upstream)?;
         let path = recorded_path(&root, &record, file)?;
+        entries.push((record, path));
+    }
+    let check_one = |(mut record, path): (Value, PathBuf)| -> Result<Value, ErrApi> {
         let status = match fs::symlink_metadata(&path) {
             Ok(m) if m.is_file() => {
                 if Some(m.len()) != record["bytes"].as_u64() {
@@ -342,8 +356,48 @@ fn list_downloads(root: PathBuf, verify: bool) -> Result<Json<Value>, ErrApi> {
         };
         record["path"] = json!(path);
         record["status"] = json!(status);
-        records.push(record);
-    }
+        Ok(record)
+    };
+    let mut records = if verify && entries.len() > 1 {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 8))
+            .unwrap_or(4)
+            .min(entries.len());
+        let queue = std::sync::Mutex::new(entries.into_iter());
+        let out = std::sync::Mutex::new(Vec::new());
+        let first_err: std::sync::Mutex<Option<ErrApi>> = std::sync::Mutex::new(None);
+        std::thread::scope(|s| {
+            for _ in 0..workers {
+                s.spawn(|| loop {
+                    if first_err.lock().unwrap().is_some() {
+                        break;
+                    }
+                    let next = queue.lock().unwrap().next();
+                    let Some(item) = next else { break };
+                    match check_one(item) {
+                        Ok(rec) => out.lock().unwrap().push(rec),
+                        Err(e) => {
+                            let mut slot = first_err.lock().unwrap();
+                            if slot.is_none() {
+                                *slot = Some(e);
+                            }
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        if let Some(err) = first_err.into_inner().unwrap() {
+            return Err(err);
+        }
+        out.into_inner().unwrap()
+    } else {
+        let mut out = Vec::with_capacity(entries.len());
+        for item in entries {
+            out.push(check_one(item)?);
+        }
+        out
+    };
     records.sort_by(|a, b| b["saved_at"].as_u64().cmp(&a["saved_at"].as_u64()));
     Ok(Json(json!({"downloads":records})))
 }

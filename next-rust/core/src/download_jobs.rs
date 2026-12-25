@@ -609,6 +609,8 @@ async fn stream_pdf(
     }
     let mut stream = response.bytes_stream();
     let mut bytes = vec![];
+    let mut last_emit: Option<std::time::Instant> = None;
+    let mut emitted_len = 0usize;
     loop {
         if cancel.is_cancelled() {
             return Err(bad("cancelled"));
@@ -621,12 +623,30 @@ async fn stream_pdf(
             return Err(upstream("PDF超过25MiB"));
         }
         bytes.extend_from_slice(&chunk);
+        let should_emit = match last_emit {
+            None => true,
+            Some(prev) => prev.elapsed() >= std::time::Duration::from_millis(50),
+        };
+        if should_emit {
+            let mut queue = app.queue.lock().await;
+            let _changed = ChangeSignal(queue.changed.clone());
+            if let Some(job) = queue.job.as_mut().filter(|j| j.id == id) {
+                if !cancel.is_cancelled() {
+                    job.items[index].downloaded_bytes = bytes.len() as u64;
+                    job.items[index].total_bytes = total;
+                    emitted_len = bytes.len();
+                    last_emit = Some(std::time::Instant::now());
+                }
+            }
+        }
+    }
+    if emitted_len != bytes.len() {
         let mut queue = app.queue.lock().await;
         let _changed = ChangeSignal(queue.changed.clone());
         if let Some(job) = queue.job.as_mut().filter(|j| j.id == id) {
             if !cancel.is_cancelled() {
                 job.items[index].downloaded_bytes = bytes.len() as u64;
-                job.items[index].total_bytes = total
+                job.items[index].total_bytes = total;
             }
         }
     }

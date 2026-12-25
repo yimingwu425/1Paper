@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { request, type PaperFile, type SearchResult, type Subject } from './api';
 type Group = SearchResult['groups'][number];
 type Row = {
@@ -88,20 +88,42 @@ export function PaperMatrix({
       });
     return () => signal.abort();
   }, [subject.code, range, retry]);
+  const cellMap = useMemo(() => {
+    const map = new Map<string, { groups: Group[]; files: PaperFile[] }>();
+    if (!rows) return map;
+    for (const row of rows) {
+      for (const col of columns) {
+        const cellGroups = cells(row, col);
+        map.set(`${row.year}_${row.season}_${col}`, {
+          groups: cellGroups,
+          files: files(cellGroups, col),
+        });
+      }
+    }
+    return map;
+  }, [rows]);
+  const cellFiles = (row: Row, col: string) =>
+    cellMap.get(`${row.year}_${row.season}_${col}`)?.files ?? [];
+  const cellGroups = (row: Row, col: string) =>
+    cellMap.get(`${row.year}_${row.season}_${col}`)?.groups ?? [];
   const columnFiles = (column: string) =>
-    Array.from(new Set(rows?.flatMap((row) => files(cells(row, column), column).map((f) => f.id))));
-  const selectedFiles = Array.from(
-    new Set(
-      rows
-        ?.filter((r) => r.year >= Number(bulkFrom) && r.year <= Number(bulkTo))
-        .flatMap((r) =>
-          bulk
-            ? files(cells(r, bulk), bulk)
-                .filter((f) => kinds.includes(f.kind))
-                .map((f) => f.id)
-            : [],
+    Array.from(new Set(rows?.flatMap((row) => cellFiles(row, column).map((f) => f.id))));
+  const selectedFiles = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          rows
+            ?.filter((r) => r.year >= Number(bulkFrom) && r.year <= Number(bulkTo))
+            .flatMap((r) =>
+              bulk
+                ? cellFiles(r, bulk)
+                    .filter((f) => kinds.includes(f.kind))
+                    .map((f) => f.id)
+                : [],
+            ),
         ),
-    ),
+      ),
+    [rows, cellMap, bulk, bulkFrom, bulkTo, kinds],
   );
   return (
     <section className="results paper-matrix">
@@ -189,7 +211,7 @@ export function PaperMatrix({
                       {row.year} {row.season}
                     </th>
                     {columns.map((col) => {
-                      const available = files(cells(row, col), col);
+                      const available = cellFiles(row, col);
                       const badges = kindsFor(col)
                         .filter((kind) => available.some((file) => file.kind === kind))
                         .map((kind) => kind.toUpperCase());
@@ -283,7 +305,7 @@ export function PaperMatrix({
                 {selected.row.year} {selected.row.season} · {title(selected.column)}
               </h3>
               <ul>
-                {cells(selected.row, selected.column).map((g) => (
+                {cellGroups(selected.row, selected.column).map((g) => (
                   <li key={g.id}>
                     <b>{g.number || '考季资料'}</b>
                     {files([g], selected.column).map((f) => (
@@ -308,9 +330,7 @@ export function PaperMatrix({
                 className="primary"
                 disabled={busy}
                 onClick={() =>
-                  onDownload(
-                    files(cells(selected.row, selected.column), selected.column).map((f) => f.id),
-                  )
+                  onDownload(cellFiles(selected.row, selected.column).map((f) => f.id))
                 }
               >
                 下载本格全部原件

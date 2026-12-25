@@ -400,12 +400,16 @@ it('filters downloads, verifies files, opens Finder and shows queue history with
     'disabled',
     false,
   );
-  fireEvent.click(screen.getByText('导出至 1Question 文件夹'));
+  fireEvent.click(screen.getByRole('button', { name: '导出至 1Question 文件夹' }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认仍然导出' }));
   await screen.findByText('/test/export');
   expect(screen.getByText('缺少对应 QP')).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith(
     '/api/exports/question-folder',
-    expect.objectContaining({ method: 'POST', body: JSON.stringify({ filenames: [filename] }) }),
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ filenames: [filename], allow_unpaired: true }),
+    }),
   );
   fireEvent.click(screen.getByText('在 Finder 中打开'));
   expect(fetch).toHaveBeenCalledWith(
@@ -414,7 +418,10 @@ it('filters downloads, verifies files, opens Finder and shows queue history with
   );
   fireEvent.click(screen.getByText('核验完整性'));
   await screen.findByText('本地文件与原校验值不一致');
-  expect(screen.queryByText('导出至 1Question 文件夹')).toBeNull();
+  expect(screen.getByRole('button', { name: '导出至 1Question 文件夹' })).toHaveProperty(
+    'disabled',
+    true,
+  );
   expect(screen.getByLabelText('预览 ' + filename)).toHaveProperty('disabled', true);
   expect(screen.getByRole('button', { name: '合卷导出 PDF（0）' })).toHaveProperty(
     'disabled',

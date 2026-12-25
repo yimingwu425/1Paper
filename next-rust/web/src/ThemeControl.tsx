@@ -16,9 +16,15 @@ function readTheme(storageKey: string): Theme {
   }
 }
 
-function applyTheme(theme: Theme) {
-  if (theme === 'system') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', theme);
+function applyTheme(theme: Theme, freezeTransitions = false) {
+  const doc = document.documentElement;
+  if (freezeTransitions) doc.setAttribute('data-theme-switching', '');
+  if (theme === 'system') doc.removeAttribute('data-theme');
+  else doc.setAttribute('data-theme', theme);
+  if (freezeTransitions) {
+    void doc.offsetHeight;
+    doc.removeAttribute('data-theme-switching');
+  }
 }
 
 function useSyncedTheme(storageKey: string) {
@@ -41,6 +47,7 @@ function useSyncedTheme(storageKey: string) {
 
   function choose(value: string) {
     if (!isTheme(value)) return;
+    applyTheme(value, true);
     setTheme(value);
     try {
       localStorage.setItem(storageKey, value);
